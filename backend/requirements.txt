@@ -1,0 +1,11 @@
+# Install CPU-only PyTorch first on machines without NVIDIA GPU:
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+# Then install remaining dependencies:
+#   pip install -r requirements.txt
+
+flair>=0.15.1
+fastapi>=0.115.0
+uvicorn>=0.30.0
+openpyxl>=3.1.0
+python-multipart>=0.0.9
+

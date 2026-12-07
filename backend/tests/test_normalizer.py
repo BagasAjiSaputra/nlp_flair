@@ -1,0 +1,86 @@
+"""
+End-to-end verification and benchmark script for the FLAIR + KBBI Normalizer.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "backend"))
+
+from openpyxl import load_workbook  # noqa: E402
+from app.excel_export import build_simulation_workbook, save_workbook  # noqa: E402
+from app.flair_normalizer import FlairKbbiNormalizer  # noqa: E402
+
+
+def main() -> None:
+    data_dir = ROOT / "data"
+    docs_dir = ROOT / "docs"
+    eval_path = data_dir / "eval_comments.json"
+
+    print("1. Initializing FlairKbbiNormalizer (CPU)...")
+    engine = FlairKbbiNormalizer(data_dir, load_flair=True)
+    print(f"   flair_loaded={engine.flair_loaded}, mode={engine.flair_mode}, device={engine.device}")
+    print(f"   lexicon_stats={engine.lexicon.stats()}")
+    assert engine.flair_loaded, "FLAIR id-forward & id-backward failed to load with decoder!"
+
+    print("\n2. Testing Contextual Disambiguation ('mkn' -> makan vs makin)...")
+    res_makan = engine.normalize("sy blm mkn dr pagi")
+    res_makin = engine.normalize("mkn hari mkn macet jln ini")
+    print(f"   'sy blm mkn dr pagi'         -> '{res_makan['normalized_text']}' ({res_makan['elapsed_ms']} ms)")
+    print(f"   'mkn hari mkn macet jln ini' -> '{res_makin['normalized_text']}' ({res_makin['elapsed_ms']} ms)")
+
+    for tok in res_makan["tokens"]:
+        if tok["preprocessed"] == "mkn":
+            print("   [mkn in 'sy blm mkn dr pagi'] top 3:", [(c["word"], c["forward_prob"], c["backward_prob"], c["flair_score"], c["final_score"]) for c in tok["candidates"][:3]])
+    for tok in res_makin["tokens"]:
+        if tok["preprocessed"] == "mkn":
+            print("   [mkn in 'mkn hari mkn macet jln ini'] top 3:", [(c["word"], c["forward_prob"], c["backward_prob"], c["flair_score"], c["final_score"]) for c in tok["candidates"][:3]])
+
+    print("\n3. Evaluating all 16 benchmark comments...")
+    samples = json.loads(eval_path.read_text(encoding="utf-8"))
+    exact = 0
+    tok_accs = []
+    for item in samples:
+        res = engine.normalize(item["komentar_asli"])
+        pred = res["normalized_text"].strip().lower()
+        tgt = item["target_baku"].strip().lower()
+        ok = pred == tgt
+        if ok:
+            exact += 1
+        pt = pred.split()
+        tt = tgt.split()
+        matches = sum(1 for a, b in zip(pt, tt) if a == b)
+        acc = matches / max(len(pt), len(tt), 1) * 100.0
+        tok_accs.append(acc)
+        status = "OK  " if ok else "DIFF"
+        print(f"   [{status}] #{item['id']:02d} ({acc:5.1f}%) | '{item['komentar_asli']}' => '{pred}' (target: '{tgt}')")
+
+    print(f"\n   Exact match: {exact}/{len(samples)} ({exact/len(samples)*100:.1f}%)")
+    print(f"   Mean token accuracy: {sum(tok_accs)/len(tok_accs):.1f}%")
+
+    print("\n4. Generating Master Presentation Excel Workbook...")
+    res_kmrn = engine.normalize("kmrn sy liat dia dgn tmn nya di kmpus")
+    wb = build_simulation_workbook([res_makan, res_makin, res_kmrn])
+    xlsx_path = save_workbook(wb, docs_dir / "simulasi_perhitungan_flair_kbbi.xlsx")
+    print(f"   Saved Excel: {xlsx_path}")
+
+    wb_check = load_workbook(xlsx_path, data_only=False)
+    print("   Sheets:", wb_check.sheetnames)
+    ws3 = wb_check["3_Simulasi_FLAIR_dan_Skor"]
+    formula_count = sum(
+        1
+        for row in ws3.iter_rows(values_only=True)
+        for val in row
+        if isinstance(val, str) and val.startswith("=")
+    )
+    print(f"   Active Excel formulas in Sheet 3: {formula_count}")
+    assert formula_count > 50, "Expected rich live Excel formulas in Sheet 3!"
+
+
+if __name__ == "__main__":
+    main()
+

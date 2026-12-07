@@ -1,0 +1,115 @@
+[
+  {
+    "id": 1,
+    "kategori": "Konteks Ambigu (mkn -> makan)",
+    "komentar_asli": "sy blm mkn dr pagi",
+    "target_baku": "saya belum makan dari pagi",
+    "sumber": "Studi Kasus Facebook"
+  },
+  {
+    "id": 2,
+    "kategori": "Konteks Ambigu (mkn -> makin)",
+    "komentar_asli": "mkn hari mkn macet jln ini",
+    "target_baku": "makin hari makin macet jalan ini",
+    "sumber": "Studi Kasus Facebook"
+  },
+  {
+    "id": 3,
+    "kategori": "Singkatan Konsonan Khas",
+    "komentar_asli": "kmrn sy liat dia dgn tmn nya di kmpus",
+    "target_baku": "kemarin saya lihat dia dengan temannya di kampus",
+    "sumber": "Studi Kasus Facebook"
+  },
+  {
+    "id": 4,
+    "kategori": "Komentar Media Sosial Umum",
+    "komentar_asli": "gpp yg penting km sehat trs ya",
+    "target_baku": "tidak apa-apa yang penting kamu sehat terus ya",
+    "sumber": "Studi Kasus Facebook"
+  },
+  {
+    "id": 5,
+    "kategori": "Opini Produk Media Sosial",
+    "komentar_asli": "bju br ini bgs tp harganya mhl bgt",
+    "target_baku": "baju baru ini bagus tetapi harganya mahal sekali",
+    "sumber": "Studi Kasus Facebook"
+  },
+  {
+    "id": 6,
+    "kategori": "Aksi & Waktu",
+    "komentar_asli": "sy lg otw ke rmh km skrg",
+    "target_baku": "saya lagi dalam perjalanan ke rumah kamu sekarang",
+    "sumber": "Studi Kasus Facebook"
+  },
+  {
+    "id": 7,
+    "kategori": "Disambiguasi (bls -> balas)",
+    "komentar_asli": "jgn lupa bls pesanku ya",
+    "target_baku": "jangan lupa balas pesanku ya",
+    "sumber": "Studi Kasus Facebook"
+  },
+  {
+    "id": 8,
+    "kategori": "Disambiguasi (bkn -> bukan)",
+    "komentar_asli": "itu bkn salah sy kok",
+    "target_baku": "itu bukan salah saya kok",
+    "sumber": "Studi Kasus Facebook"
+  },
+  {
+    "id": 9,
+    "kategori": "Negasi & Konjungsi",
+    "komentar_asli": "sy gak jd ikut krn masih sakit",
+    "target_baku": "saya tidak jadi ikut karena masih sakit",
+    "sumber": "Studi Kasus Facebook"
+  },
+  {
+    "id": 10,
+    "kategori": "Komentar Publik (Colloquial Lexicon)",
+    "komentar_asli": "dlm hdup tak ada yg abadi",
+    "target_baku": "dalam hidup tak ada yang abadi",
+    "sumber": "colloquial-indonesian-lexicon.csv"
+  },
+  {
+    "id": 11,
+    "kategori": "Komentar Publik (Colloquial Lexicon)",
+    "komentar_asli": "dri kecil sdh kelihatan cntik bgt",
+    "target_baku": "dari kecil sudah kelihatan cantik sekali",
+    "sumber": "colloquial-indonesian-lexicon.csv"
+  },
+  {
+    "id": 12,
+    "kategori": "Komentar Publik (Colloquial Lexicon)",
+    "komentar_asli": "tutorial hijab yg dpke kak ini bgs",
+    "target_baku": "tutorial hijab yang dipakai kak ini bagus",
+    "sumber": "colloquial-indonesian-lexicon.csv"
+  },
+  {
+    "id": 13,
+    "kategori": "Komentar Publik (Colloquial Lexicon)",
+    "komentar_asli": "mrip bgt sma ibunya waktu muda",
+    "target_baku": "mirip sekali sama ibunya waktu muda",
+    "sumber": "colloquial-indonesian-lexicon.csv"
+  },
+  {
+    "id": 14,
+    "kategori": "Kata Tidak Baku KBBI",
+    "komentar_asli": "analisa resiko apotik ini aktip diperiksa",
+    "target_baku": "analisis risiko apotek ini aktif diperiksa",
+    "sumber": "kbbi_v.csv & daftar_baku_tidak_baku.csv"
+  },
+  {
+    "id": 15,
+    "kategori": "Komentar Pertanyaan Netizen",
+    "komentar_asli": "kpn acara nya mulai utk umum",
+    "target_baku": "kapan acaranya mulai untuk umum",
+    "sumber": "Studi Kasus Facebook"
+  },
+  {
+    "id": 16,
+    "kategori": "Ucapan & Harapan",
+    "komentar_asli": "slmt ya smga dpt hasil yg terbaik",
+    "target_baku": "selamat ya semoga dapat hasil yang terbaik",
+    "sumber": "colloquial-indonesian-lexicon.csv"
+  }
+]
+
