@@ -1,0 +1,757 @@
+{
+  "cakapan_canonical_map": {
+    "enggak": [
+      "tidak"
+    ],
+    "nggak": [
+      "tidak"
+    ],
+    "ngga": [
+      "tidak"
+    ],
+    "kalo": [
+      "kalau"
+    ],
+    "udah": [
+      "sudah"
+    ],
+    "aja": [
+      "saja"
+    ],
+    "gimana": [
+      "bagaimana"
+    ],
+    "gitu": [
+      "begitu"
+    ],
+    "kayak": [
+      "seperti"
+    ],
+    "tapi": [
+      "tetapi"
+    ],
+    "banget": [
+      "sekali",
+      "sangat"
+    ]
+  },
+  "ambiguous_kbbi_slang": [
+    "aj",
+    "aja",
+    "bgs",
+    "bgt",
+    "bju",
+    "bkn",
+    "bli",
+    "blm",
+    "bln",
+    "bls",
+    "bnyk",
+    "br",
+    "bs",
+    "btw",
+    "byk",
+    "cntik",
+    "cpt",
+    "d",
+    "dah",
+    "deh",
+    "dgn",
+    "dlm",
+    "dong",
+    "donk",
+    "dpke",
+    "dpt",
+    "dr",
+    "dri",
+    "fyi",
+    "ga",
+    "gak",
+    "gk",
+    "gpp",
+    "haha",
+    "hdp",
+    "hdup",
+    "hr",
+    "jd",
+    "jg",
+    "jgn",
+    "jln",
+    "k",
+    "kdpn",
+    "kedpan",
+    "kl",
+    "klo",
+    "klw",
+    "km",
+    "kmpus",
+    "kmrn",
+    "krn",
+    "kuy",
+    "lg",
+    "lmbat",
+    "mhl",
+    "mkn",
+    "mksd",
+    "mksh",
+    "mndpt",
+    "mrh",
+    "mrip",
+    "msh",
+    "msih",
+    "nih",
+    "org",
+    "otw",
+    "pd",
+    "pk",
+    "pke",
+    "q",
+    "rmh",
+    "sdh",
+    "sht",
+    "sih",
+    "skit",
+    "skrg",
+    "slmt",
+    "sm",
+    "smga",
+    "sy",
+    "tdk",
+    "th",
+    "thn",
+    "thx",
+    "tmn",
+    "tmpt",
+    "tp",
+    "tq",
+    "trs",
+    "trus",
+    "tuh",
+    "udh",
+    "utk",
+    "wkwk",
+    "y",
+    "yg"
+  ],
+  "equal_ambiguous_keys": [
+    "mkn",
+    "bls",
+    "bkn",
+    "lg",
+    "br",
+    "pd",
+    "th",
+    "k",
+    "d",
+    "pk"
+  ],
+  "safe_formal_exact": [
+    "ada",
+    "akan",
+    "aku",
+    "anda",
+    "apa",
+    "atau",
+    "bagaimana",
+    "bagus",
+    "baik",
+    "baju",
+    "balas",
+    "banyak",
+    "baru",
+    "beli",
+    "belum",
+    "benar",
+    "berapa",
+    "besok",
+    "bila",
+    "bisa",
+    "boleh",
+    "bukan",
+    "bulan",
+    "cinta",
+    "dalam",
+    "dan",
+    "dapat",
+    "dari",
+    "dengan",
+    "di",
+    "dia",
+    "hai",
+    "halo",
+    "harga",
+    "harganya",
+    "hari",
+    "harus",
+    "ingin",
+    "ini",
+    "itu",
+    "jadi",
+    "jalan",
+    "jangan",
+    "jika",
+    "juga",
+    "kalau",
+    "kami",
+    "kampus",
+    "kamu",
+    "kapan",
+    "karena",
+    "kasih",
+    "ke",
+    "kemarin",
+    "kerja",
+    "kita",
+    "kok",
+    "lagi",
+    "lama",
+    "lihat",
+    "maaf",
+    "macet",
+    "mahal",
+    "makan",
+    "makin",
+    "malam",
+    "mana",
+    "masih",
+    "mau",
+    "mengapa",
+    "mereka",
+    "minggu",
+    "minum",
+    "mohon",
+    "murah",
+    "nya",
+    "orang",
+    "pada",
+    "pagi",
+    "pasar",
+    "penting",
+    "pesan",
+    "ramai",
+    "rumah",
+    "saat",
+    "sama",
+    "sangat",
+    "saya",
+    "sedang",
+    "sehat",
+    "sekali",
+    "sekarang",
+    "selamat",
+    "semakin",
+    "semoga",
+    "semua",
+    "siang",
+    "siapa",
+    "sore",
+    "sudah",
+    "suka",
+    "tahun",
+    "teman",
+    "terima",
+    "tetapi",
+    "tidak",
+    "tidur",
+    "tolong",
+    "untuk",
+    "yang"
+  ],
+  "colloquial_to_formal_bridge": {
+    "gak": [
+      "tidak",
+      "enggak"
+    ],
+    "ga": [
+      "tidak"
+    ],
+    "gk": [
+      "tidak"
+    ],
+    "nggak": [
+      "tidak"
+    ],
+    "ngga": [
+      "tidak"
+    ],
+    "enggak": [
+      "tidak"
+    ],
+    "tdk": [
+      "tidak"
+    ],
+    "gpp": [
+      "tidak apa-apa"
+    ],
+    "gapapa": [
+      "tidak apa-apa"
+    ],
+    "otw": [
+      "dalam perjalanan",
+      "sedang menuju"
+    ],
+    "bgt": [
+      "sekali",
+      "sangat"
+    ],
+    "banget": [
+      "sekali",
+      "sangat"
+    ],
+    "yg": [
+      "yang"
+    ],
+    "sy": [
+      "saya"
+    ],
+    "gw": [
+      "saya",
+      "aku"
+    ],
+    "gue": [
+      "saya",
+      "aku"
+    ],
+    "gua": [
+      "saya",
+      "aku"
+    ],
+    "lo": [
+      "kamu",
+      "anda"
+    ],
+    "lu": [
+      "kamu",
+      "anda"
+    ],
+    "km": [
+      "kamu",
+      "kami"
+    ],
+    "kmu": [
+      "kamu"
+    ],
+    "blm": [
+      "belum"
+    ],
+    "blom": [
+      "belum"
+    ],
+    "kmrn": [
+      "kemarin"
+    ],
+    "kmarim": [
+      "kemarin"
+    ],
+    "mkn": [
+      "makan",
+      "makin",
+      "makna"
+    ],
+    "bls": [
+      "balas",
+      "belas",
+      "bilas"
+    ],
+    "br": [
+      "baru",
+      "bir"
+    ],
+    "bkn": [
+      "bukan",
+      "bikin"
+    ],
+    "bikin": [
+      "membuat",
+      "bikin"
+    ],
+    "lg": [
+      "lagi",
+      "lagu"
+    ],
+    "lgi": [
+      "lagi"
+    ],
+    "sm": [
+      "sama",
+      "semua"
+    ],
+    "sma": [
+      "sama",
+      "semua"
+    ],
+    "tp": [
+      "tetapi",
+      "tapi"
+    ],
+    "tpi": [
+      "tetapi",
+      "tapi"
+    ],
+    "tapi": [
+      "tetapi",
+      "tapi"
+    ],
+    "dgn": [
+      "dengan"
+    ],
+    "dg": [
+      "dengan"
+    ],
+    "utk": [
+      "untuk"
+    ],
+    "u/": [
+      "untuk"
+    ],
+    "krn": [
+      "karena"
+    ],
+    "karna": [
+      "karena"
+    ],
+    "krena": [
+      "karena"
+    ],
+    "kl": [
+      "kalau"
+    ],
+    "klo": [
+      "kalau"
+    ],
+    "klw": [
+      "kalau"
+    ],
+    "kalo": [
+      "kalau"
+    ],
+    "jgn": [
+      "jangan"
+    ],
+    "jg": [
+      "juga"
+    ],
+    "jga": [
+      "juga"
+    ],
+    "jd": [
+      "jadi"
+    ],
+    "jdi": [
+      "jadi"
+    ],
+    "skrg": [
+      "sekarang"
+    ],
+    "skg": [
+      "sekarang"
+    ],
+    "sdh": [
+      "sudah"
+    ],
+    "udh": [
+      "sudah"
+    ],
+    "udah": [
+      "sudah"
+    ],
+    "dh": [
+      "sudah",
+      "deh"
+    ],
+    "aja": [
+      "saja"
+    ],
+    "aj": [
+      "saja"
+    ],
+    "ae": [
+      "saja"
+    ],
+    "doang": [
+      "saja"
+    ],
+    "dr": [
+      "dari",
+      "dokter"
+    ],
+    "dri": [
+      "dari"
+    ],
+    "pd": [
+      "pada",
+      "percaya diri"
+    ],
+    "dlm": [
+      "dalam"
+    ],
+    "k": [
+      "ke",
+      "kak"
+    ],
+    "d": [
+      "di",
+      "ada"
+    ],
+    "di": [
+      "di"
+    ],
+    "th": [
+      "tahun",
+      "teh",
+      "tahu"
+    ],
+    "thn": [
+      "tahun"
+    ],
+    "hr": [
+      "hari"
+    ],
+    "bln": [
+      "bulan"
+    ],
+    "org": [
+      "orang"
+    ],
+    "orng": [
+      "orang"
+    ],
+    "tmn": [
+      "teman"
+    ],
+    "temen": [
+      "teman"
+    ],
+    "bgs": [
+      "bagus"
+    ],
+    "mhl": [
+      "mahal"
+    ],
+    "mrh": [
+      "murah",
+      "marah"
+    ],
+    "cpt": [
+      "cepat"
+    ],
+    "cepet": [
+      "cepat"
+    ],
+    "bs": [
+      "bisa",
+      "besok"
+    ],
+    "bsk": [
+      "besok"
+    ],
+    "pg": [
+      "pagi"
+    ],
+    "mlm": [
+      "malam"
+    ],
+    "sore": [
+      "sore"
+    ],
+    "siang": [
+      "siang"
+    ],
+    "rmh": [
+      "rumah"
+    ],
+    "jln": [
+      "jalan"
+    ],
+    "kmpus": [
+      "kampus"
+    ],
+    "bli": [
+      "beli"
+    ],
+    "bju": [
+      "baju"
+    ],
+    "pke": [
+      "pakai"
+    ],
+    "pk": [
+      "pak",
+      "pakai"
+    ],
+    "dpke": [
+      "dipakai"
+    ],
+    "liat": [
+      "lihat"
+    ],
+    "diliat": [
+      "dilihat"
+    ],
+    "trs": [
+      "terus"
+    ],
+    "trus": [
+      "terus"
+    ],
+    "sampe": [
+      "sampai"
+    ],
+    "ampe": [
+      "sampai"
+    ],
+    "gimana": [
+      "bagaimana"
+    ],
+    "gmn": [
+      "bagaimana"
+    ],
+    "gitu": [
+      "begitu"
+    ],
+    "gt": [
+      "begitu"
+    ],
+    "gtu": [
+      "begitu"
+    ],
+    "kayak": [
+      "seperti"
+    ],
+    "kyk": [
+      "seperti"
+    ],
+    "ky": [
+      "seperti"
+    ],
+    "emg": [
+      "memang"
+    ],
+    "emang": [
+      "memang"
+    ],
+    "bener": [
+      "benar"
+    ],
+    "bnr": [
+      "benar"
+    ],
+    "byk": [
+      "banyak"
+    ],
+    "bnyk": [
+      "banyak"
+    ],
+    "dpt": [
+      "dapat"
+    ],
+    "msh": [
+      "masih"
+    ],
+    "msih": [
+      "masih"
+    ],
+    "mksh": [
+      "terima kasih"
+    ],
+    "makasih": [
+      "terima kasih"
+    ],
+    "trmksh": [
+      "terima kasih"
+    ],
+    "slmt": [
+      "selamat"
+    ],
+    "smga": [
+      "semoga"
+    ],
+    "smoga": [
+      "semoga"
+    ],
+    "cntik": [
+      "cantik"
+    ],
+    "mrip": [
+      "mirip"
+    ],
+    "hdup": [
+      "hidup"
+    ],
+    "hdp": [
+      "hidup"
+    ],
+    "kedpan": [
+      "ke depan",
+      "kedepan"
+    ],
+    "kdpn": [
+      "ke depan"
+    ],
+    "ngapain": [
+      "mengapa",
+      "sedang apa"
+    ],
+    "tau": [
+      "tahu"
+    ],
+    "tw": [
+      "tahu"
+    ],
+    "kpn": [
+      "kapan"
+    ],
+    "dmn": [
+      "di mana",
+      "dimana"
+    ],
+    "kmn": [
+      "ke mana",
+      "kemana"
+    ],
+    "knp": [
+      "kenapa",
+      "mengapa"
+    ],
+    "knapa": [
+      "kenapa",
+      "mengapa"
+    ],
+    "bbrp": [
+      "beberapa"
+    ],
+    "tsb": [
+      "tersebut"
+    ],
+    "dll": [
+      "dan lain-lain"
+    ],
+    "dsb": [
+      "dan sebagainya"
+    ],
+    "spt": [
+      "seperti"
+    ],
+    "sptnya": [
+      "sepertinya"
+    ],
+    "sepertix": [
+      "sepertinya"
+    ],
+    "nya": [
+      "nya"
+    ],
+    "nih": [
+      "ini"
+    ],
+    "tu": [
+      "itu"
+    ],
+    "ni": [
+      "ini"
+    ],
+    "btw": [
+      "omong-omong"
+    ]
+  }
+}

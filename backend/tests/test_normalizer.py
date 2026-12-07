@@ -40,6 +40,14 @@ def main() -> None:
         if tok["preprocessed"] == "mkn":
             print("   [mkn in 'mkn hari mkn macet jln ini'] top 3:", [(c["word"], c["forward_prob"], c["backward_prob"], c["flair_score"], c["final_score"]) for c in tok["candidates"][:3]])
 
+    print("\n2b. Testing Affix Skeleton, Vowel-Initial, Ambiguous 'pk', and OOV Name Preservation...")
+    res_prb = engine.normalize("smg pk prbwo dibrkti slalu olh yng mha esa")
+    res_pk2 = engine.normalize("sy pk sepatu br")
+    print(f"   'smg pk prbwo dibrkti slalu olh yng mha esa' -> '{res_prb['normalized_text']}' ({res_prb['elapsed_ms']} ms)")
+    print(f"   'sy pk sepatu br'                            -> '{res_pk2['normalized_text']}' ({res_pk2['elapsed_ms']} ms)")
+    assert res_prb["normalized_text"] == "semoga pak prbwo diberkati selalu oleh yang maha esa"
+    assert res_pk2["normalized_text"] == "saya pakai sepatu baru"
+
     print("\n3. Evaluating all 16 benchmark comments...")
     samples = json.loads(eval_path.read_text(encoding="utf-8"))
     exact = 0

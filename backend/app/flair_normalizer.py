@@ -1,9 +1,13 @@
 """
-Bidirectional FLAIR + KBBI Lexical Normalization Engine.
+Mesin Normalisasi Teks Komentar Media Sosial (Algoritma FLAIR + KBBI V).
 
-Uses Flair's pre-trained Indonesian forward and backward Character-level LSTM
-Language Models (`id-forward` and `id-backward`) alongside KBBI V dictionary
-checks, consonant-skeleton candidate generation, and Levenshtein spelling metrics.
+Alur utama (4 tahap):
+1. Preprocessing & Tokenisasi: pecah kalimat menjadi token dan rapikan huruf berulang.
+2. Deteksi KBBI & Kandidat: kata baku dipertahankan; kata tidak baku dicarikan kandidat KBBI.
+3. Penilaian Konteks Dua Arah FLAIR:
+   - Forward LM (`id-forward`) membaca konteks kiri -> kanan.
+   - Backward LM (`id-backward`) membaca konteks kanan -> kiri.
+4. Penggabungan Skor & Rekonstruksi Kalimat Baku.
 """
 
 from __future__ import annotations
@@ -17,13 +21,9 @@ from typing import Any, Dict, List, Optional, Tuple
 import torch
 import torch.nn.functional as F
 
-from app.lexicon import (
-    COLLOQUIAL_TO_FORMAL_BRIDGE,
-    LexiconManager,
-    consonant_skeleton,
-)
+from app.lexicon import CandidateItem, LexiconManager, consonant_skeleton
 
-# Weights matching Sheet 1 of the Excel simulation
+# Bobot penilaian (terhubung dengan Sheet 1 pada simulasi Excel)
 WEIGHT_FLAIR = 0.50
 WEIGHT_SPELLING = 0.30
 WEIGHT_LEXICON = 0.20
@@ -31,62 +31,40 @@ UNIGRAM_ALPHA = 0.45
 
 
 def tokenize_with_spacing(text: str) -> List[str]:
-    """Split text into word tokens and punctuation tokens cleanly."""
-    # Match URLs, @mentions, #hashtags, hyphenated/number-reduplicated words, numbers, or punctuation
+    """Pecah kalimat komentar menjadi kata, angka/entitas sosial, dan tanda baca."""
     pattern = r"https?://\S+|@\w+|#\w+|[A-Za-z]+(?:-[A-Za-z]+)*2?[A-Za-z]*|\d+(?:[.,]\d+)*|[^\w\s]"
     return re.findall(pattern, text)
 
 
 def reduce_elongation(word: str, lexicon: LexiconManager) -> str:
-    """Normalize repeated-character elongations (e.g., 'bgttt' -> 'bgt', 'maaaaf' -> 'maaf')."""
+    """Rapikan huruf berulang (contoh: 'bgttt' -> 'bgt', 'halloo' -> 'halo')."""
     low = word.lower()
     if lexicon.is_kbbi_affixed_valid(low)[0] or low in lexicon.slang_counts:
         return low
 
-    # Check if 2+ consecutive identical letters exist
-    collapsed_one = re.sub(r"(.)\1{2,}", r"\1", low)
-    collapsed_two = re.sub(r"(.)\1{2,}", r"\1\1", low)
+    one = re.sub(r"(.)\1{2,}", r"\1", low)
+    two = re.sub(r"(.)\1{2,}", r"\1\1", low)
+    if one != low:
+        if lexicon.is_kbbi_affixed_valid(one)[0] or one in lexicon.slang_counts or one in lexicon.colloquial_bridge:
+            return one
+        if lexicon.is_kbbi_affixed_valid(two)[0] or two in lexicon.slang_counts:
+            return two
+        return one
 
-    if collapsed_one != low:
-        if (
-            lexicon.is_kbbi_affixed_valid(collapsed_one)[0]
-            or collapsed_one in lexicon.slang_counts
-            or collapsed_one in COLLOQUIAL_TO_FORMAL_BRIDGE
-        ):
-            return collapsed_one
-        if (
-            lexicon.is_kbbi_affixed_valid(collapsed_two)[0]
-            or collapsed_two in lexicon.slang_counts
-        ):
-            return collapsed_two
-        return collapsed_one
-
-    # Also handle 2-letter elongation like 'halloo' -> 'halo', 'aminn' -> 'amin'
-    collapsed_double = re.sub(r"(.)\1+", r"\1", low)
-    if (
-        collapsed_double != low
-        and not lexicon.is_kbbi_affixed_valid(low)[0]
-        and low not in lexicon.slang_counts
-        and (
-            lexicon.is_kbbi_affixed_valid(collapsed_double)[0]
-            or collapsed_double in lexicon.slang_counts
-        )
-    ):
-        return collapsed_double
-
+    dbl = re.sub(r"(.)\1+", r"\1", low)
+    if dbl != low and (lexicon.is_kbbi_affixed_valid(dbl)[0] or dbl in lexicon.slang_counts):
+        return dbl
     return low
 
 
 def expand_numeric_reduplication(word: str) -> Optional[str]:
-    """Handle Indonesian shorthand reduplication with '2', e.g., 'kata2' -> 'kata-kata', 'teman2nya' -> 'teman-temannya'."""
+    """Ubah kata ulang angka '2' menjadi tanda hubung (contoh: 'kata2' -> 'kata-kata')."""
     m = re.fullmatch(r"([a-z]{2,})2([a-z]*)", word.lower())
-    if not m:
-        return None
-    root, suffix = m.group(1), m.group(2)
-    return f"{root}-{root}{suffix}"
+    return f"{m.group(1)}-{m.group(1)}{m.group(2)}" if m else None
 
 
-def _softmax_list(values: List[float]) -> List[float]:
+def _softmax(values: List[float]) -> List[float]:
+    """Hitung Softmax stabil numerik untuk mengubah log-probabilitas menjadi peluang (jumlah = 1)."""
     if not values:
         return []
     m = max(values)
@@ -96,7 +74,7 @@ def _softmax_list(values: List[float]) -> List[float]:
 
 
 class FlairKbbiNormalizer:
-    """Normalizer combining KBBI V morphology/skeleton matching with FLAIR Forward & Backward LMs."""
+    """Mesin normalisasi hybrid FLAIR (Forward-Backward Character LM) + KBBI V."""
 
     def __init__(self, data_dir: str | Path, load_flair: bool = True):
         self.lexicon = LexiconManager(data_dir)
@@ -108,401 +86,234 @@ class FlairKbbiNormalizer:
         self._unigram_cache: Dict[str, Tuple[float, float]] = {}
 
         if load_flair:
-            self._init_flair_models()
+            import flair
+            from flair.embeddings import FlairEmbeddings
 
-    def _init_flair_models(self) -> None:
-        import flair
-        from flair.embeddings import FlairEmbeddings
+            if not torch.cuda.is_available():
+                flair.device = torch.device("cpu")
+            self.device = str(flair.device)
 
-        # Force CPU gently if no CUDA available (fits laptop i7-8665U hardware)
-        if not torch.cuda.is_available():
-            flair.device = torch.device("cpu")
-        self.device = str(flair.device)
+            self.fwd_lm = FlairEmbeddings("id-forward", has_decoder=True).lm.eval()
+            self.bwd_lm = FlairEmbeddings("id-backward", has_decoder=True).lm.eval()
+            if self.fwd_lm.decoder is not None and self.bwd_lm.decoder is not None:
+                self.flair_loaded = True
+                self.flair_mode = "FLAIR id-forward & id-backward (Bi-CharLM)"
 
-        fwd_emb = FlairEmbeddings("id-forward", has_decoder=True)
-        bwd_emb = FlairEmbeddings("id-backward", has_decoder=True)
-        self.fwd_lm = fwd_emb.lm
-        self.bwd_lm = bwd_emb.lm
-        self.fwd_lm.eval()
-        self.bwd_lm.eval()
-
-        if self.fwd_lm.decoder is not None and self.bwd_lm.decoder is not None:
-            self.flair_loaded = True
-            self.flair_mode = "FLAIR id-forward & id-backward (Bi-CharLM)"
-        else:
-            self.flair_loaded = False
-            self.flair_mode = "FLAIR Embedding Fallback"
-
-    def _score_span_lm(
-        self,
-        lm: Any,
-        prefix_text: str,
-        candidate_spans: List[str],
-    ) -> List[float]:
-        """
-        Compute mean per-character log-probability for each candidate_span
-        conditioned on prefix_text using Flair's Character LanguageModel.
-
-        For Forward LM: prefix_text = "\\n<left_context> ", span = "<candidate> <next_word>"
-        For Backward LM: prefix_text = "\\n<reversed_right_context> ", span = "<reversed_candidate> <reversed_prev_word>"
-        """
-        if lm is None or lm.decoder is None or not candidate_spans:
-            return [-3.5 for _ in candidate_spans]
+    def _score_span_lm(self, lm: Any, prefix_text: str, spans: List[str]) -> List[float]:
+        """Hitung rata-rata log-probabilitas per karakter untuk setiap kandidat setelah prefix_text."""
+        if lm is None or lm.decoder is None or not spans:
+            return [-3.5 for _ in spans]
 
         dictionary = lm.dictionary
         device = next(lm.parameters()).device
         pad_idx = dictionary.get_idx_for_item(" ")
+        prefix_text = prefix_text or "\n"
 
         with torch.no_grad():
-            # 1. Run prefix ONCE (shared across all candidates)
-            if len(prefix_text) < 1:
-                prefix_text = "\n"
-
+            # Jalankan LSTM sekali pada prefix konteks agar cepat di CPU
             hidden = lm.init_hidden(1)
             if len(prefix_text) > 1:
-                pref_indices = [dictionary.get_idx_for_item(ch) for ch in prefix_text[:-1]]
-                pref_tensor = torch.tensor(pref_indices, dtype=torch.long, device=device).unsqueeze(1)
-                _, hidden = lm.forward(pref_tensor, hidden, decode=False)
+                pref_ids = [dictionary.get_idx_for_item(ch) for ch in prefix_text[:-1]]
+                _, hidden = lm.forward(torch.tensor(pref_ids, dtype=torch.long, device=device).unsqueeze(1), hidden, decode=False)
 
-            last_prefix_char = prefix_text[-1]
-            last_prefix_idx = dictionary.get_idx_for_item(last_prefix_char)
+            last_idx = dictionary.get_idx_for_item(prefix_text[-1])
+            batch_hidden = tuple(h.expand(-1, len(spans), -1).contiguous() for h in hidden)
 
-            # Replicate hidden state for batch of K candidates
-            bsz = len(candidate_spans)
-            batch_hidden = tuple(
-                h.expand(-1, bsz, -1).contiguous() for h in hidden
-            )
+            max_len = max(len(s) for s in spans)
+            in_seqs, tgt_seqs, lengths = [], [], []
+            for span in spans:
+                ids = [dictionary.get_idx_for_item(ch) for ch in span]
+                pad = [pad_idx] * (max_len - len(ids))
+                in_seqs.append(([last_idx] + ids[:-1]) + pad)
+                tgt_seqs.append(ids + pad)
+                lengths.append(len(ids))
 
-            # Build batched input & target character sequences
-            # At step t, input is [last_prefix_char] + span[:-1], target is span
-            max_span_len = max(len(s) for s in candidate_spans)
-            in_seqs: List[List[int]] = []
-            tgt_seqs: List[List[int]] = []
-            lengths: List[int] = []
+            inp_t = torch.tensor(in_seqs, dtype=torch.long, device=device).transpose(0, 1)
+            tgt_t = torch.tensor(tgt_seqs, dtype=torch.long, device=device).transpose(0, 1)
 
-            for span in candidate_spans:
-                span_indices = [dictionary.get_idx_for_item(ch) for ch in span]
-                inp = [last_prefix_idx] + span_indices[:-1]
-                pad_needed = max_span_len - len(span_indices)
-                inp_padded = inp + [pad_idx] * pad_needed
-                tgt_padded = span_indices + [pad_idx] * pad_needed
-                in_seqs.append(inp_padded)
-                tgt_seqs.append(tgt_padded)
-                lengths.append(len(span_indices))
+            decoded, _, _ = lm.forward(inp_t, batch_hidden, decode=True)
+            log_probs = F.log_softmax(decoded, dim=-1).gather(-1, tgt_t.unsqueeze(-1)).squeeze(-1)
 
-            # Shape [seq_len, bsz]
-            inp_tensor = torch.tensor(in_seqs, dtype=torch.long, device=device).transpose(0, 1)
-            tgt_tensor = torch.tensor(tgt_seqs, dtype=torch.long, device=device).transpose(0, 1)
-
-            decoded, _, _ = lm.forward(inp_tensor, batch_hidden, decode=True)
-            log_probs = F.log_softmax(decoded, dim=-1)
-
-            # Gather log-prob of true next character at each position
-            token_lp = log_probs.gather(dim=-1, index=tgt_tensor.unsqueeze(-1)).squeeze(-1)
-
-            results: List[float] = []
-            for b_idx, span_len in enumerate(lengths):
-                if span_len <= 0:
-                    results.append(-5.0)
-                else:
-                    mean_lp = token_lp[:span_len, b_idx].mean().item()
-                    results.append(round(mean_lp, 4))
-            return results
-
-    def _get_unigram_baselines(self, candidates: List[str]) -> Tuple[List[float], List[float]]:
-        """Return cached context-free forward/backward log-probabilities for unigram normalization."""
-        missing = [c for c in candidates if c not in self._unigram_cache]
-        if missing:
-            fwd_base = self._score_span_lm(self.fwd_lm, "\n", [f"{c}\n" for c in missing])
-            bwd_base = self._score_span_lm(self.bwd_lm, "\n", [f"{c[::-1]}\n" for c in missing])
-            for c, fb, bb in zip(missing, fwd_base, bwd_base):
-                self._unigram_cache[c] = (fb, bb)
-        return (
-            [self._unigram_cache[c][0] for c in candidates],
-            [self._unigram_cache[c][1] for c in candidates],
-        )
+            return [
+                round(log_probs[:n, i].mean().item(), 4) if n > 0 else -5.0
+                for i, n in enumerate(lengths)
+            ]
 
     def _score_candidates_bidirectional(
-        self,
-        left_tokens: List[str],
-        right_tokens: List[str],
-        candidates: List[str],
+        self, left_tokens: List[str], right_tokens: List[str], candidates: List[str]
     ) -> Tuple[List[float], List[float]]:
-        """
-        Evaluate every candidate using both `id-forward` and `id-backward`.
-        Uses PMI-adjusted log-probability (context log-prob minus alpha * unigram baseline)
-        so frequent words do not unfairly dominate contextually fitting words.
-        """
-        left_window = [t for t in left_tokens[-6:] if t]
-        right_window = [t for t in right_tokens[:6] if t]
+        """Skor konteks 2 arah (id-forward & id-backward) dengan penyesuaian PMI unigram."""
+        left_win = [t for t in left_tokens[-4:] if t]
+        right_win = [t for t in right_tokens[:4] if t]
+        left_str, right_str = " ".join(left_win), " ".join(right_win)
+        next_tok = right_win[0] if right_win else ""
+        prev_tok = left_win[-1] if left_win else ""
 
-        left_str = " ".join(left_window)
-        right_str = " ".join(right_window)
+        # Forward: baca kiri -> kanan
+        fwd_raw = self._score_span_lm(
+            self.fwd_lm,
+            f"\n{left_str} " if left_str else "\n",
+            [f"{c} {next_tok}" if next_tok else f"{c}\n" for c in candidates],
+        )
+        # Backward: baca kanan -> kiri (string dibalik)
+        bwd_raw = self._score_span_lm(
+            self.bwd_lm,
+            f"\n{right_str[::-1]} " if right_str else "\n",
+            [f"{c[::-1]} {prev_tok[::-1]}" if prev_tok else f"{c[::-1]}\n" for c in candidates],
+        )
 
-        next_tok = right_window[0] if right_window else ""
-        prev_tok = left_window[-1] if left_window else ""
+        # Kurangi bias frekuensi kata dasar (unigram baseline)
+        missing = [c for c in candidates if c not in self._unigram_cache]
+        if missing:
+            fb = self._score_span_lm(self.fwd_lm, "\n", [f"{c}\n" for c in missing])
+            bb = self._score_span_lm(self.bwd_lm, "\n", [f"{c[::-1]}\n" for c in missing])
+            for c, f_val, b_val in zip(missing, fb, bb):
+                self._unigram_cache[c] = (f_val, b_val)
 
-        # Forward pass: prefix = "\n<left_str> " (or "\n"), evaluate "<cand> <next_tok>"
-        fwd_prefix = f"\n{left_str} " if left_str else "\n"
-        fwd_spans = [
-            f"{cand} {next_tok}" if next_tok else f"{cand}\n"
-            for cand in candidates
-        ]
-        fwd_raw = self._score_span_lm(self.fwd_lm, fwd_prefix, fwd_spans)
-
-        # Backward pass: Flair backward LM reads reversed strings right-to-left.
-        bwd_prefix = f"\n{right_str[::-1]} " if right_str else "\n"
-        bwd_spans = [
-            f"{cand[::-1]} {prev_tok[::-1]}" if prev_tok else f"{cand[::-1]}\n"
-            for cand in candidates
-        ]
-        bwd_raw = self._score_span_lm(self.bwd_lm, bwd_prefix, bwd_spans)
-
-        fwd_base, bwd_base = self._get_unigram_baselines(candidates)
-        fwd_lps = [round(r - UNIGRAM_ALPHA * b, 4) for r, b in zip(fwd_raw, fwd_base)]
-        bwd_lps = [round(r - UNIGRAM_ALPHA * b, 4) for r, b in zip(bwd_raw, bwd_base)]
-
+        fwd_lps = [round(r - UNIGRAM_ALPHA * self._unigram_cache[c][0], 4) for r, c in zip(fwd_raw, candidates)]
+        bwd_lps = [round(r - UNIGRAM_ALPHA * self._unigram_cache[c][1], 4) for r, c in zip(bwd_raw, candidates)]
         return fwd_lps, bwd_lps
 
-    def normalize(self, text: str) -> Dict[str, Any]:
-        """Run full 5-stage normalization pipeline and return transparent token-level details."""
-        t0 = time.perf_counter()
-        raw_tokens = tokenize_with_spacing(text)
-
-        # Stage 1 & 2: Preprocessing + KBBI detection + Candidate generation
-        draft_items: List[Dict[str, Any]] = []
-        for idx, tok in enumerate(raw_tokens):
+    def _prepare_tokens(self, text: str) -> List[Dict[str, Any]]:
+        """Langkah 1 & 2: Tokenisasi, preprocessing huruf berulang, dan cek KBBI."""
+        items: List[Dict[str, Any]] = []
+        for idx, tok in enumerate(tokenize_with_spacing(text)):
             if not re.search(r"[A-Za-z]", tok) or tok.startswith(("http", "@", "#")):
-                draft_items.append(
-                    {
-                        "index": idx,
-                        "original": tok,
-                        "preprocessed": tok,
-                        "status": "non_word",
-                        "reason": "Tanda baca / angka / entitas sosial",
-                        "needs_norm": False,
-                        "candidates": [],
-                        "draft_word": tok,
-                    }
-                )
+                items.append({"index": idx, "original": tok, "preprocessed": tok, "status": "non_word", "reason": "Tanda baca / angka / entitas sosial", "needs_norm": False, "candidates": [], "draft_word": tok})
                 continue
 
-            # Check numeric reduplication ('kata2' -> 'kata-kata')
             redup = expand_numeric_reduplication(tok)
             if redup:
-                draft_items.append(
-                    {
-                        "index": idx,
-                        "original": tok,
-                        "preprocessed": tok.lower(),
-                        "status": "singkatan_gaul",
-                        "reason": "Singkatan reduplikasi angka '2' -> tanda hubung KBBI",
-                        "needs_norm": False,
-                        "candidates": [],
-                        "draft_word": redup,
-                        "forced_normalized": redup,
-                    }
-                )
+                items.append({"index": idx, "original": tok, "preprocessed": tok.lower(), "status": "singkatan_gaul", "reason": "Singkatan reduplikasi angka '2' -> tanda hubung KBBI", "needs_norm": False, "candidates": [], "draft_word": redup})
                 continue
 
             prep = reduce_elongation(tok, self.lexicon)
             cls_info = self.lexicon.classify_token(prep)
-
             if not cls_info["needs_normalization"]:
-                draft_items.append(
-                    {
-                        "index": idx,
-                        "original": tok,
-                        "preprocessed": prep,
-                        "status": str(cls_info["status"]),
-                        "reason": str(cls_info["reason"]),
-                        "needs_norm": False,
-                        "candidates": [],
-                        "draft_word": prep,
-                    }
-                )
+                items.append({"index": idx, "original": tok, "preprocessed": prep, "status": str(cls_info["status"]), "reason": str(cls_info["reason"]), "needs_norm": False, "candidates": [], "draft_word": prep})
             else:
-                cands = self.lexicon.generate_candidates(prep, max_candidates=6)
-                draft_best = cands[0].word if cands else prep
-                draft_items.append(
-                    {
-                        "index": idx,
-                        "original": tok,
-                        "preprocessed": prep,
-                        "status": str(cls_info["status"]),
-                        "reason": str(cls_info["reason"]),
-                        "needs_norm": True,
-                        "candidates": cands,
-                        "draft_word": draft_best,
-                    }
-                )
+                cands: List[CandidateItem] = self.lexicon.generate_candidates(prep, max_candidates=6)
+                items.append({"index": idx, "original": tok, "preprocessed": prep, "status": str(cls_info["status"]), "reason": str(cls_info["reason"]), "needs_norm": True, "candidates": cands, "draft_word": cands[0].word if cands else prep})
+        return items
 
-        # Stage 3 & 4: Evaluate each non-baku token using FLAIR Bidirectional Context
-        # Run up to 2 passes so multi-slang neighbor context (e.g., "mkn hari mkn macet") converges cleanly!
-        resolved_words: List[str] = [item["draft_word"] for item in draft_items]
-        norm_indices = [item["index"] for item in draft_items if item["needs_norm"]]
-        num_passes = 2 if len(norm_indices) > 1 else 1
-        token_outputs: List[Dict[str, Any]] = []
+    def _score_token(self, idx: int, item: Dict[str, Any], resolved: List[str]) -> Dict[str, Any]:
+        """Langkah 3: Hitung skor FLAIR & ejaan seluruh kandidat untuk satu token."""
+        left_ctx = [t for t in resolved[max(0, idx - 4) : idx] if re.search(r"[a-zA-Z0-9]", t)]
+        right_ctx = [t for t in resolved[idx + 1 : idx + 5] if re.search(r"[a-zA-Z0-9]", t)]
 
-        for pass_num in range(num_passes):
-            token_outputs = []
-            for idx, item in enumerate(draft_items):
-                if not item["needs_norm"]:
-                    norm_word = item.get("forced_normalized", item["draft_word"])
-                    resolved_words[idx] = norm_word
-                    if pass_num == num_passes - 1:
-                        token_outputs.append(
-                            {
-                                "index": idx,
-                                "original": item["original"],
-                                "preprocessed": item["preprocessed"],
-                                "normalized": norm_word,
-                                "status": item["status"],
-                                "reason": item["reason"],
-                                "changed": norm_word.lower() != item["original"].lower(),
-                                "consonant_skeleton": consonant_skeleton(item["preprocessed"])
-                                if re.search(r"[a-zA-Z]", item["preprocessed"])
-                                else "",
-                                "left_context": " ".join(
-                                    t for t in resolved_words[max(0, idx - 6) : idx] if re.search(r"[a-zA-Z0-9]", t)
-                                ),
-                                "right_context": " ".join(
-                                    t for t in resolved_words[idx + 1 : idx + 7] if re.search(r"[a-zA-Z0-9]", t)
-                                ),
-                                "candidates": [],
-                            }
-                        )
-                    continue
+        if not item["needs_norm"] or not item["candidates"]:
+            word = item["draft_word"]
+            resolved[idx] = word
+            return {
+                "index": idx,
+                "original": item["original"],
+                "preprocessed": item["preprocessed"],
+                "normalized": word,
+                "status": item["status"],
+                "reason": item["reason"],
+                "changed": word.lower() != item["original"].lower(),
+                "consonant_skeleton": consonant_skeleton(item["preprocessed"]) if re.search(r"[a-zA-Z]", item["preprocessed"]) else "",
+                "left_context": " ".join(left_ctx),
+                "right_context": " ".join(right_ctx),
+                "candidates": [],
+            }
 
-                left_ctx_tokens = [
-                    t for t in resolved_words[max(0, idx - 6) : idx] if re.search(r"[a-zA-Z0-9]", t)
-                ]
-                right_ctx_tokens = [
-                    t for t in resolved_words[idx + 1 : idx + 7] if re.search(r"[a-zA-Z0-9]", t)
-                ]
+        cands: List[CandidateItem] = item["candidates"]
+        fwd_lps, bwd_lps = self._score_candidates_bidirectional(left_ctx, right_ctx, [c.word for c in cands])
+        fwd_probs, bwd_probs = _softmax(fwd_lps), _softmax(bwd_lps)
 
-                cands = item["candidates"]
-                cand_words = [c.word for c in cands]
+        scored: List[Dict[str, Any]] = []
+        for i, c in enumerate(cands):
+            s_flair = 0.5 * fwd_probs[i] + 0.5 * bwd_probs[i]
+            s_spell = c.spelling_metrics["spelling_score"]
+            final = WEIGHT_FLAIR * s_flair + WEIGHT_SPELLING * s_spell + WEIGHT_LEXICON * c.lexicon_prior
+            scored.append({
+                "word": c.word,
+                "source": c.source,
+                "in_kbbi": c.in_kbbi,
+                **c.spelling_metrics,
+                "lexicon_prior": round(c.lexicon_prior, 4),
+                "forward_log_prob": round(fwd_lps[i], 4),
+                "backward_log_prob": round(bwd_lps[i], 4),
+                "forward_prob": round(fwd_probs[i], 4),
+                "backward_prob": round(bwd_probs[i], 4),
+                "flair_score": round(s_flair, 4),
+                "final_score": round(final, 4),
+                "confidence_pct": 0.0,
+                "is_winner": False,
+            })
 
-                fwd_lps, bwd_lps = self._score_candidates_bidirectional(
-                    left_ctx_tokens, right_ctx_tokens, cand_words
-                )
-                fwd_probs = _softmax_list(fwd_lps)
-                bwd_probs = _softmax_list(bwd_lps)
+        total = sum(x["final_score"] for x in scored) or 1.0
+        best_i = max(range(len(scored)), key=lambda i: scored[i]["final_score"])
+        for i, sc in enumerate(scored):
+            sc["confidence_pct"] = round((sc["final_score"] / total) * 100.0, 2)
+            sc["is_winner"] = i == best_i
 
-                scored_cands: List[Dict[str, Any]] = []
-                for c_idx, c in enumerate(cands):
-                    p_fwd = fwd_probs[c_idx]
-                    p_bwd = bwd_probs[c_idx]
-                    s_flair = 0.5 * p_fwd + 0.5 * p_bwd
-                    s_spell = c.spelling_metrics["spelling_score"]
-                    s_lex = c.lexicon_prior
-                    final_score = (
-                        WEIGHT_FLAIR * s_flair
-                        + WEIGHT_SPELLING * s_spell
-                        + WEIGHT_LEXICON * s_lex
-                    )
-                    scored_cands.append(
-                        {
-                            "word": c.word,
-                            "source": c.source,
-                            "in_kbbi": c.in_kbbi,
-                            "edit_distance": c.spelling_metrics["edit_distance"],
-                            "max_len": c.spelling_metrics["max_len"],
-                            "lev_sim": c.spelling_metrics["lev_sim"],
-                            "subseq_ratio": c.spelling_metrics["subseq_ratio"],
-                            "skeleton_match": c.spelling_metrics["skeleton_match"],
-                            "first_char_match": c.spelling_metrics["first_char_match"],
-                            "spelling_score": round(s_spell, 4),
-                            "lexicon_prior": round(s_lex, 4),
-                            "forward_log_prob": round(fwd_lps[c_idx], 4),
-                            "backward_log_prob": round(bwd_lps[c_idx], 4),
-                            "forward_prob": round(p_fwd, 4),
-                            "backward_prob": round(p_bwd, 4),
-                            "flair_score": round(s_flair, 4),
-                            "final_score": round(final_score, 4),
-                            "confidence_pct": 0.0,
-                            "is_winner": False,
-                        }
-                    )
-
-                # Rank and mark winner
-                total_final = sum(sc["final_score"] for sc in scored_cands) or 1.0
-                best_idx = max(range(len(scored_cands)), key=lambda i: scored_cands[i]["final_score"])
-                for i, sc in enumerate(scored_cands):
-                    sc["confidence_pct"] = round((sc["final_score"] / total_final) * 100.0, 2)
-                    sc["is_winner"] = i == best_idx
-
-                scored_cands.sort(key=lambda x: -x["final_score"])
-                winner_word = scored_cands[0]["word"] if scored_cands else item["preprocessed"]
-                resolved_words[idx] = winner_word
-
-                if pass_num == num_passes - 1:
-                    token_outputs.append(
-                        {
-                            "index": idx,
-                            "original": item["original"],
-                            "preprocessed": item["preprocessed"],
-                            "normalized": winner_word,
-                            "status": item["status"],
-                            "reason": item["reason"],
-                            "changed": winner_word.lower() != item["original"].lower(),
-                            "consonant_skeleton": consonant_skeleton(item["preprocessed"]),
-                            "left_context": " ".join(left_ctx_tokens),
-                            "right_context": " ".join(right_ctx_tokens),
-                            "candidates": scored_cands,
-                        }
-                    )
-
-        # Stage 5: Sentence reconstruction (join clitic 'nya' and attach punctuation cleanly)
-        normalized_text = self._reconstruct_sentence(token_outputs)
-        preprocessed_text = " ".join(t["preprocessed"] for t in token_outputs)
-
-        baku_count = sum(1 for t in token_outputs if t["status"] == "baku_kbbi")
-        normalized_count = sum(1 for t in token_outputs if t["changed"])
-        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        scored.sort(key=lambda x: -x["final_score"])
+        winner = scored[0]["word"] if scored else item["preprocessed"]
+        resolved[idx] = winner
 
         return {
+            "index": idx,
+            "original": item["original"],
+            "preprocessed": item["preprocessed"],
+            "normalized": winner,
+            "status": item["status"],
+            "reason": item["reason"],
+            "changed": winner.lower() != item["original"].lower(),
+            "consonant_skeleton": consonant_skeleton(item["preprocessed"]),
+            "left_context": " ".join(left_ctx),
+            "right_context": " ".join(right_ctx),
+            "candidates": scored,
+        }
+
+    def normalize(self, text: str) -> Dict[str, Any]:
+        """Jalankan pipeline normalisasi lengkap dan kembalikan detail skor untuk UI & Excel."""
+        t0 = time.perf_counter()
+        items = self._prepare_tokens(text)
+        resolved = [x["draft_word"] for x in items]
+        initial_draft = list(resolved)
+
+        # Pass 1: evaluasi awal semua token
+        outputs = [self._score_token(i, item, resolved) for i, item in enumerate(items)]
+
+        # Pass 2 selektif: evaluasi ulang token jika kata tetangga kanannya berubah di Pass 1
+        for i, item in enumerate(items):
+            if item["needs_norm"] and len(item["candidates"]) > 1:
+                if any(resolved[j] != initial_draft[j] for j in range(i + 1, min(len(items), i + 5))):
+                    outputs[i] = self._score_token(i, item, resolved)
+                    continue
+            outputs[i]["left_context"] = " ".join(t for t in resolved[max(0, i - 4) : i] if re.search(r"[a-zA-Z0-9]", t))
+            outputs[i]["right_context"] = " ".join(t for t in resolved[i + 1 : i + 5] if re.search(r"[a-zA-Z0-9]", t))
+
+        # Langkah 4: Rekonstruksi kalimat baku
+        normalized_text = self._reconstruct_sentence(outputs)
+        return {
             "input_text": text,
-            "preprocessed_text": preprocessed_text,
+            "preprocessed_text": " ".join(t["preprocessed"] for t in outputs),
             "normalized_text": normalized_text,
-            "elapsed_ms": elapsed_ms,
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
             "flair_mode": self.flair_mode,
-            "weights": {
-                "flair": WEIGHT_FLAIR,
-                "spelling": WEIGHT_SPELLING,
-                "lexicon": WEIGHT_LEXICON,
-            },
+            "weights": {"flair": WEIGHT_FLAIR, "spelling": WEIGHT_SPELLING, "lexicon": WEIGHT_LEXICON},
             "stats": {
-                "total_tokens": len(token_outputs),
-                "baku_count": baku_count,
-                "normalized_count": normalized_count,
+                "total_tokens": len(outputs),
+                "baku_count": sum(1 for t in outputs if t["status"] == "baku_kbbi"),
+                "normalized_count": sum(1 for t in outputs if t["changed"]),
             },
-            "tokens": token_outputs,
+            "tokens": outputs,
         }
 
     @staticmethod
     def _reconstruct_sentence(tokens: List[Dict[str, Any]]) -> str:
         parts: List[str] = []
-        no_space_before = {".", ",", "!", "?", ":", ";", ")", "]", "}"}
-        no_space_after = {"(", "[", "{"}
-
-        for i, tok in enumerate(tokens):
-            word = tok["normalized"]
+        for tok in tokens:
+            w = tok["normalized"]
             if not parts:
-                parts.append(word)
-                continue
-
-            prev = parts[-1]
-            # Attach Indonesian clitic 'nya' if separated by whitespace after a word
-            if word == "nya" and re.search(r"[a-zA-Z]$", prev):
-                parts[-1] = prev + "nya"
-                continue
-
-            if word in no_space_before or prev in no_space_after:
-                parts[-1] = prev + word
+                parts.append(w)
+            elif w == "nya" and re.search(r"[a-zA-Z]$", parts[-1]):
+                parts[-1] += "nya"
+            elif w in {".", ",", "!", "?", ":", ";", ")", "]", "}"} or parts[-1] in {"(", "[", "{"}:
+                parts[-1] += w
             else:
-                parts.append(word)
-
+                parts.append(w)
         return " ".join(parts)
-
