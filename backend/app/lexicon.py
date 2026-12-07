@@ -21,6 +21,37 @@ from typing import Dict, List, Optional, Set, Tuple
 
 VOWELS = set("aeiou")
 
+# Shared canonical mapping from colloquial/cakapan words to formal KBBI equivalents
+CAKAPAN_CANONICAL_MAP: Dict[str, Tuple[str, ...]] = {
+    "enggak": ("tidak",),
+    "nggak": ("tidak",),
+    "ngga": ("tidak",),
+    "kalo": ("kalau",),
+    "udah": ("sudah",),
+    "aja": ("saja",),
+    "gimana": ("bagaimana",),
+    "gitu": ("begitu",),
+    "kayak": ("seperti",),
+    "tapi": ("tetapi",),
+    "banget": ("sekali", "sangat"),
+}
+
+
+def add_canonical_lexicon_count(
+    slang_counts: Dict[str, Counter],
+    word_freq_hint: Counter,
+    slang: str,
+    formal: str,
+    weight: int,
+) -> None:
+    """Record a slang->formal mapping while promoting cakapan words to formal KBBI equivalents."""
+    targets = CAKAPAN_CANONICAL_MAP.get(formal, (formal,))
+    for idx, tgt in enumerate(targets):
+        w = weight if idx == 0 else max(1, weight // 2)
+        slang_counts[slang][tgt] += w
+        word_freq_hint[tgt] += max(1, w // 2)
+
+
 # Words that are valid in KBBI (or short letters) yet frequently act as slang abbreviations
 # in Indonesian social media comments (so they should be evaluated via context).
 AMBIGUOUS_KBBI_SLANG: Set[str] = {
@@ -618,31 +649,9 @@ class LexiconManager:
                     sl = (r.get("slang") or "").strip().lower()
                     fm = (r.get("formal") or "").strip().lower()
                     if sl and fm and sl != fm:
-                        # Map ragam cakapan targets to formal KBBI if applicable
-                        if fm == "enggak":
-                            self.slang_counts[sl]["tidak"] += 2
-                            self.slang_counts[sl]["enggak"] += 1
-                        elif fm == "kalo":
-                            self.slang_counts[sl]["kalau"] += 2
-                        elif fm == "udah":
-                            self.slang_counts[sl]["sudah"] += 2
-                        elif fm == "aja":
-                            self.slang_counts[sl]["saja"] += 2
-                        elif fm == "gimana":
-                            self.slang_counts[sl]["bagaimana"] += 2
-                        elif fm == "gitu":
-                            self.slang_counts[sl]["begitu"] += 2
-                        elif fm == "kayak":
-                            self.slang_counts[sl]["seperti"] += 2
-                        elif fm == "tapi":
-                            self.slang_counts[sl]["tetapi"] += 1
-                            self.slang_counts[sl]["tapi"] += 1
-                        elif fm == "banget":
-                            self.slang_counts[sl]["sekali"] += 3
-                            self.slang_counts[sl]["sangat"] += 2
-                        else:
-                            self.slang_counts[sl][fm] += 1
-                        self.word_freq_hint[fm] += 1
+                        add_canonical_lexicon_count(
+                            self.slang_counts, self.word_freq_hint, sl, fm, weight=2
+                        )
 
         # 4. IndoCollex informal_formal_dict.tsv & indocollex_full.csv
         tsv_path = self.data_dir / "informal_formal_dict.tsv"
@@ -652,8 +661,9 @@ class LexiconManager:
                     sl = (r.get("informal") or "").strip().lower()
                     fm = (r.get("formal") or "").strip().lower()
                     if sl and fm and sl != fm:
-                        self.slang_counts[sl][fm] += 10
-                        self.word_freq_hint[fm] += 5
+                        add_canonical_lexicon_count(
+                            self.slang_counts, self.word_freq_hint, sl, fm, weight=10
+                        )
 
         ic_path = self.data_dir / "indocollex_full.csv"
         if ic_path.exists():
@@ -662,16 +672,25 @@ class LexiconManager:
                     sl = (r.get("transformed") or "").strip().lower()
                     fm = (r.get("original-for") or "").strip().lower()
                     if sl and fm and sl != fm:
-                        self.slang_counts[sl][fm] += 10
-                        self.word_freq_hint[fm] += 5
+                        add_canonical_lexicon_count(
+                            self.slang_counts, self.word_freq_hint, sl, fm, weight=10
+                        )
 
         # 5. Merge canonical colloquial-to-formal bridge
         equal_ambig = {"mkn", "bls", "bkn", "lg", "br", "pd", "th", "k", "d"}
         for sl, targets in COLLOQUIAL_TO_FORMAL_BRIDGE.items():
-            for idx, tgt in enumerate(targets):
-                weight = 20 if sl in equal_ambig else (25 if idx == 0 else 15)
-                self.slang_counts[sl][tgt] += weight
-                self.word_freq_hint[tgt] += 10
+            if sl in equal_ambig:
+                # Equalize top ambiguous formal candidates so FLAIR context arbitrates fairly
+                top_val = max(self.slang_counts[sl].values(), default=20)
+                base_w = max(20, top_val)
+                for idx, tgt in enumerate(targets):
+                    self.slang_counts[sl][tgt] = base_w if idx < 2 else max(10, base_w // 2)
+                    self.word_freq_hint[tgt] += 10
+            else:
+                for idx, tgt in enumerate(targets):
+                    weight = 25 if idx == 0 else 15
+                    self.slang_counts[sl][tgt] += weight
+                    self.word_freq_hint[tgt] += 10
 
         # Build consonant skeleton index over single-word formal KBBI words
         for w in sorted(self.kbbi_formal):
@@ -811,22 +830,31 @@ class LexiconManager:
 
         # 2. Colloquial & IndoCollex mappings
         if w in self.slang_counts:
-            total = sum(self.slang_counts[w].values()) or 1
-            for fm, cnt in self.slang_counts[w].most_common(6):
-                # Map colloquial target 'banget'/'enggak' cautiously alongside formal equivalents
-                prior = min(1.0, 0.55 + 0.45 * (cnt / total))
+            top_items = self.slang_counts[w].most_common(6)
+            max_cnt = top_items[0][1] if top_items else 1
+            for fm, cnt in top_items:
+                if cnt < 0.05 * max_cnt and fm not in COLLOQUIAL_TO_FORMAL_BRIDGE.get(w, []):
+                    continue
+                prior = min(1.0, 0.25 + 0.75 * (cnt / max_cnt))
                 add_cand(fm, "Leksikon Kolokial", prior)
 
         # 3. Consonant skeleton exact match in KBBI
         sk = consonant_skeleton(w)
         csk = collapsed_skeleton(w)
-        skel_hits = self.skeleton_index.get(sk, [])[:8]
-        for hit in skel_hits:
+        skel_hits = self.skeleton_index.get(sk, [])
+        if w[0] not in VOWELS:
+            same_start = [h for h in skel_hits if h.startswith(w[0])]
+            skel_hits = same_start if same_start else skel_hits
+        for hit in skel_hits[:8]:
             in_dict_bonus = 0.35 if hit in self.word_freq_hint else 0.15
             add_cand(hit, "Pola Konsonan KBBI", in_dict_bonus)
 
         if len(cand_sources) < max_candidates and csk in self.collapsed_skel_index:
-            for hit in self.collapsed_skel_index[csk][:5]:
+            csk_hits = self.collapsed_skel_index[csk]
+            if w[0] not in VOWELS:
+                same_start_c = [h for h in csk_hits if h.startswith(w[0])]
+                csk_hits = same_start_c if same_start_c else csk_hits
+            for hit in csk_hits[:5]:
                 add_cand(hit, "Pola Konsonan KBBI", 0.2)
 
         # 4. Edit-distance / subsequence search across KBBI if candidates still few
