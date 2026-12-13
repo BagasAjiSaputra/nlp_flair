@@ -70,23 +70,23 @@ def main() -> None:
     print(f"\n   Exact match: {exact}/{len(samples)} ({exact/len(samples)*100:.1f}%)")
     print(f"   Mean token accuracy: {sum(tok_accs)/len(tok_accs):.1f}%")
 
-    print("\n4. Generating Master Presentation Excel Workbook...")
-    res_kmrn = engine.normalize("kmrn sy liat dia dgn tmn nya di kmpus")
-    wb = build_simulation_workbook([res_makan, res_makin, res_kmrn])
+    print("\n4. Generating Master Presentation Excel Workbook (Single-Sheet Step-by-Step)...")
+    wb = build_simulation_workbook([res_makan])
     xlsx_path = save_workbook(wb, docs_dir / "simulasi_perhitungan_flair_kbbi.xlsx")
     print(f"   Saved Excel: {xlsx_path}")
 
     wb_check = load_workbook(xlsx_path, data_only=False)
     print("   Sheets:", wb_check.sheetnames)
-    ws3 = wb_check["3_Simulasi_FLAIR_dan_Skor"]
+    assert wb_check.sheetnames == ["Simulasi_Perhitungan"]
+    ws = wb_check["Simulasi_Perhitungan"]
     formula_count = sum(
         1
-        for row in ws3.iter_rows(values_only=True)
+        for row in ws.iter_rows(values_only=True)
         for val in row
         if isinstance(val, str) and val.startswith("=")
     )
-    print(f"   Active Excel formulas in Sheet 3: {formula_count}")
-    assert formula_count > 50, "Expected rich live Excel formulas in Sheet 3!"
+    print(f"   Active Excel formulas in Simulasi_Perhitungan: {formula_count}")
+    assert formula_count > 100, "Expected sequential live Excel formulas in Simulasi_Perhitungan!"
 
 
 if __name__ == "__main__":

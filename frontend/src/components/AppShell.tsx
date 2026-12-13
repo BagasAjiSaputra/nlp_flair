@@ -11,9 +11,9 @@ type SectionId = "lab" | "batch" | "flowchart" | "excel";
 
 const NAV_ITEMS: { id: SectionId; label: string }[] = [
   { id: "lab", label: "Demo Normalisasi & FLAIR" },
-  { id: "batch", label: "Evaluasi Dataset & Batch" },
-  { id: "flowchart", label: "Flowchart Sistem" },
-  { id: "excel", label: "Simulasi Rumus Excel" },
+  // { id: "batch", label: "Evaluasi Dataset & Batch" },
+  // { id: "flowchart", label: "Flowchart Sistem" },
+  // { id: "excel", label: "Simulasi Rumus Excel" },
 ];
 
 export function AppShell() {
@@ -89,7 +89,7 @@ export function AppShell() {
 
       <header className="site-header">
         <div className="header-inner">
-          <div className="brand-group">
+          {/* <div className="brand-group">
             <div className="brand-mark" aria-hidden="true">
               NB
             </div>
@@ -99,7 +99,7 @@ export function AppShell() {
                 Tugas Akhir NLP &bull; Normalisasi Komentar Media Sosial
               </div>
             </div>
-          </div>
+          </div> */}
 
           <div className="engine-status" aria-live="polite">
             <span
@@ -112,9 +112,7 @@ export function AppShell() {
               <span>{statusError}</span>
             ) : status ? (
               <span>
-                {status.flair_loaded ? "FLAIR id-forward/backward" : "Mode Kamus"}{" "}
-                &bull; {status.lexicon_stats.kbbi_formal_words.toLocaleString("id-ID")}{" "}
-                kata KBBI ({status.device.toUpperCase()})
+                {status.flair_loaded ? "FLAIR id-forward/backward" : "Mode Kamus"}
               </span>
             ) : (
               <span>Menghubungkan ke mesin Python FLAIR...</span>

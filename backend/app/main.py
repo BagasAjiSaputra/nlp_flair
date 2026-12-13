@@ -181,13 +181,8 @@ def export_presentation_excel():
             },
         )
     engine = get_normalizer()
-    demo_texts = [
-        "sy blm mkn dr pagi",
-        "mkn hari mkn macet jln ini",
-        "kmrn sy liat dia dgn tmn nya di kmpus",
-    ]
-    analyses = [engine.normalize(t) for t in demo_texts]
-    wb = build_simulation_workbook(analyses)
+    analysis = engine.normalize("sy blm mkn dr pagi")
+    wb = build_simulation_workbook([analysis])
     save_workbook(wb, master_path)
     return Response(
         content=workbook_to_bytes(wb),

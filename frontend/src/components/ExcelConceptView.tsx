@@ -41,11 +41,12 @@ export function ExcelConceptView() {
         <div className="card-header">
           <div>
             <h2 id="excel-guide-heading" className="card-title">
-              Panduan Simulasi Perhitungan Excel (Rumus Aktif .xlsx)
+              Simulasi Perhitungan Excel (1 Sheet Runtut Langkah demi Langkah)
             </h2>
             <p className="card-subtitle">
-              File Excel disusun otomatis dengan rumus live (MAX, LEN, EXP,
-              SUM, IF, INDEX/MATCH) yang identik dengan mesin FLAIR + KBBI.
+              Seluruh perhitungan disusun berurutan dari atas ke bawah dalam 1
+              sheet (<code>Simulasi_Perhitungan</code>) agar mudah dijelaskan ke
+              dosen tanpa berpindah-pindah tab.
             </p>
           </div>
           <button
@@ -55,35 +56,34 @@ export function ExcelConceptView() {
             aria-disabled={downloading ? "true" : undefined}
           >
             {downloading
-              ? "Menyiapkan Workbook..."
-              : "Unduh Simulasi Lengkap Presentasi (.xlsx)"}
+              ? "Menyiapkan Excel..."
+              : "Unduh Simulasi Excel (.xlsx)"}
           </button>
         </div>
 
         <div className="stack-md">
           <div className="formula-box">
             <div>
-              <strong>1. Skor Pola Huruf &amp; Ejaan (S_ejaan):</strong>{" "}
+              <strong>1. Skor Pola Huruf (S_ejaan):</strong>{" "}
               <code>
-                = 0.45 * (1 - d / L) + 0.30 * S_subseq + 0.15 * S_skel + 0.10 *
+                = 0.45 * S_lev + 0.30 * S_subseq + 0.15 * S_skel + 0.10 *
                 S_awal
               </code>
             </div>
             <div>
-              <strong>2. Softmax Forward &amp; Backward FLAIR:</strong>{" "}
-              <code>P_fwd = EXP(L_fwd - MAX) / SUM(EXP)</code> &nbsp;|&nbsp;{" "}
-              <code>P_bwd = EXP(L_bwd - MAX) / SUM(EXP)</code>
+              <strong>2. Peluang FLAIR 2 Arah (Softmax):</strong>{" "}
+              <code>P_fwd = Exp_Fwd / SUM(Exp_Fwd)</code> &nbsp;|&nbsp;{" "}
+              <code>P_bwd = Exp_Bwd / SUM(Exp_Bwd)</code>
             </div>
             <div>
-              <strong>3. Skor Konteks Dua Arah (S_flair):</strong>{" "}
-              <code>= 0.5 * P_fwd + 0.5 * P_bwd</code>
+              <strong>3. Gabungan Konteks FLAIR:</strong>{" "}
+              <code>S_flair = 0.5 * P_fwd + 0.5 * P_bwd</code>
             </div>
             <div>
-              <strong>4. Skor Akhir Terbobot:</strong>{" "}
+              <strong>4. Skor Akhir:</strong>{" "}
               <code>
-                = alpha * S_flair + beta * S_ejaan + gamma * S_kamus
-              </code>{" "}
-              (default: 0.50, 0.30, 0.20 — terhubung ke sel bobot di Sheet 1)
+                = 0.50 * S_flair + 0.30 * S_ejaan + 0.20 * S_kamus
+              </code>
             </div>
           </div>
 
@@ -95,62 +95,75 @@ export function ExcelConceptView() {
           >
             <table className="data-table">
               <caption id={tableId}>
-                Struktur 4 Sheet pada File Simulasi Excel Presentasi
+                Urutan 5 Langkah pada Sheet Simulasi_Perhitungan
               </caption>
               <thead>
                 <tr>
-                  <th scope="col">Nama Sheet</th>
-                  <th scope="col">Tujuan Analisis</th>
-                  <th scope="col">Rumus Excel yang Digunakan</th>
+                  <th scope="col">Urutan di Excel</th>
+                  <th scope="col">Apa yang Dihitung</th>
+                  <th scope="col">Rumus Excel</th>
                 </tr>
               </thead>
               <tbody>
                 <tr>
                   <th scope="row" className="mono">
-                    1_Ringkasan_dan_Rumus
+                    Langkah 1
                   </th>
-                  <td data-label="Tujuan Analisis">
-                    Menyimpan bobot model (0.50, 0.30, 0.20) dan ringkasan
-                    kalimat input vs output baku KBBI.
+                  <td data-label="Apa yang Dihitung">
+                    Preprocessing &amp; pemecahan kalimat komentar menjadi token
+                    dan pola konsonan.
                   </td>
                   <td data-label="Rumus Excel" className="mono">
-                    =SUM(C6:C8)
+                    Tokenisasi &amp; Bobot =SUM(C6:C8)
                   </td>
                 </tr>
                 <tr>
                   <th scope="row" className="mono">
-                    2_Preprocessing_dan_KBBI
+                    Langkah 2
                   </th>
-                  <td data-label="Tujuan Analisis">
-                    Tokenisasi, kerangka konsonan (kmrn, mkn, blm), dan deteksi
-                    kata baku vs singkatan.
+                  <td data-label="Apa yang Dihitung">
+                    Cek KBBI V untuk memisahkan kata baku (dipertahankan) dan
+                    singkatan (masuk FLAIR).
                   </td>
                   <td data-label="Rumus Excel" className="mono">
-                    =IF(OR(...), &quot;Pertahankan&quot;, &quot;Evaluasi FLAIR&quot;)
+                    =IF(OR(...), &quot;Pertahankan Kata&quot;, &quot;Cari
+                    Kandidat...&quot;)
                   </td>
                 </tr>
                 <tr>
                   <th scope="row" className="mono">
-                    3_Simulasi_FLAIR_dan_Skor
+                    Langkah 3
                   </th>
-                  <td data-label="Tujuan Analisis">
-                    Perhitungan lengkap per kandidat KBBI: edit distance,
-                    softmax id-forward &amp; id-backward, dan skor akhir.
+                  <td data-label="Apa yang Dihitung">
+                    Hitung jarak edit Levenshtein, panjang maksimal, huruf awal,
+                    dan skor pola huruf (S_ejaan).
                   </td>
                   <td data-label="Rumus Excel" className="mono">
-                    =MAX(LEN(...)), =EXP(...), =SUM(...), =IF(...=MAX(...))
+                    =MAX(LEN(...)), =1-(d/L), =IF(LEFT(...))
                   </td>
                 </tr>
                 <tr>
                   <th scope="row" className="mono">
-                    4_Rekap_Pemenang_FLAIR
+                    Langkah 4
                   </th>
-                  <td data-label="Tujuan Analisis">
-                    Menampilkan kata baku terpilih serta membandingkan kasus
-                    ambigu (&ldquo;mkn&rdquo; -&gt; makan vs makin).
+                  <td data-label="Apa yang Dihitung">
+                    Hitung peluang Softmax id-forward &amp; id-backward,
+                    S_flair, Skor Akhir, dan status pemenang.
                   </td>
                   <td data-label="Rumus Excel" className="mono">
-                    =MAX(...), =INDEX(..., MATCH(MAX(...)))
+                    =EXP(...), =SUM(...), =IF(Skor=MAX(...))
+                  </td>
+                </tr>
+                <tr>
+                  <th scope="row" className="mono">
+                    Langkah 5
+                  </th>
+                  <td data-label="Apa yang Dihitung">
+                    Tarik kata baku pemenang per token dan susun kembali menjadi
+                    1 kalimat baku KBBI utuh.
+                  </td>
+                  <td data-label="Rumus Excel" className="mono">
+                    =INDEX(..., MATCH(MAX(...))) &amp; Penggabungan Teks
                   </td>
                 </tr>
               </tbody>
@@ -161,4 +174,3 @@ export function ExcelConceptView() {
     </div>
   );
 }
-
