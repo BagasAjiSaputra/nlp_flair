@@ -373,7 +373,7 @@ export function NormalizerLab({ initialResult }: NormalizerLabProps) {
             <table className="data-table">
               <caption id={tableTitleId}>
                 Perbandingan Skor Kandidat KBBI (Rumus Identik dengan Simulasi
-                Excel Langkah 4)
+                Excel Sheet 3-5)
               </caption>
               <thead>
                 <tr>

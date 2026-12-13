@@ -159,11 +159,11 @@ export function AppShell() {
 
       <footer className="site-footer">
         <div className="footer-inner">
-          <span>
+          {/* <span>
             Stack: Next.js + Python FastAPI + FLAIR (id-forward &amp;
             id-backward) + KBBI V + IndoCollex
-          </span>
-          <span>Inferensi CPU Ringan &bull; Siap Demo &amp; Simulasi Excel</span>
+          </span> */}
+          {/* <span>Inferensi CPU Ringan &bull; Siap Demo &amp; Simulasi Excel</span> */}
         </div>
       </footer>
     </>

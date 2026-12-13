@@ -41,12 +41,13 @@ export function ExcelConceptView() {
         <div className="card-header">
           <div>
             <h2 id="excel-guide-heading" className="card-title">
-              Simulasi Perhitungan Excel (1 Sheet Runtut Langkah demi Langkah)
+              Simulasi Perhitungan Excel (5 Sheet Sesuai Tahapan Flowchart)
             </h2>
             <p className="card-subtitle">
-              Seluruh perhitungan disusun berurutan dari atas ke bawah dalam 1
-              sheet (<code>Simulasi_Perhitungan</code>) agar mudah dijelaskan ke
-              dosen tanpa berpindah-pindah tab.
+              Format workbook dibagi ke 5 sheet berurutan (
+              <code>1_Input_&amp;_Preprocessing</code> s.d.{" "}
+              <code>5_Skor_Akhir_&amp;_Output</code>) dengan tabel bersih dan
+              rumus Excel aktif.
             </p>
           </div>
           <button
@@ -95,11 +96,11 @@ export function ExcelConceptView() {
           >
             <table className="data-table">
               <caption id={tableId}>
-                Urutan 5 Langkah pada Sheet Simulasi_Perhitungan
+                Struktur 5 Sheet Simulasi Perhitungan Excel
               </caption>
               <thead>
                 <tr>
-                  <th scope="col">Urutan di Excel</th>
+                  <th scope="col">Nama Sheet</th>
                   <th scope="col">Apa yang Dihitung</th>
                   <th scope="col">Rumus Excel</th>
                 </tr>
@@ -107,63 +108,62 @@ export function ExcelConceptView() {
               <tbody>
                 <tr>
                   <th scope="row" className="mono">
-                    Langkah 1
+                    1_Input_&amp;_Preprocessing
                   </th>
                   <td data-label="Apa yang Dihitung">
-                    Preprocessing &amp; pemecahan kalimat komentar menjadi token
-                    dan pola konsonan.
+                    Parameter bobot (B6:B8), kalimat input, hasil preprocessing,
+                    tokenisasi, dan kerangka konsonan.
                   </td>
                   <td data-label="Rumus Excel" className="mono">
-                    Tokenisasi &amp; Bobot =SUM(C6:C8)
+                    =SUM(B6:B8)
                   </td>
                 </tr>
                 <tr>
                   <th scope="row" className="mono">
-                    Langkah 2
+                    2_Cek_KBBI_&amp;_Kandidat
                   </th>
                   <td data-label="Apa yang Dihitung">
-                    Cek KBBI V untuk memisahkan kata baku (dipertahankan) dan
-                    singkatan (masuk FLAIR).
+                    Cek status KBBI V setiap token dan daftar kandidat kata baku
+                    yang dibangkitkan.
                   </td>
                   <td data-label="Rumus Excel" className="mono">
-                    =IF(OR(...), &quot;Pertahankan Kata&quot;, &quot;Cari
-                    Kandidat...&quot;)
+                    Validasi &amp; Kandidat
                   </td>
                 </tr>
                 <tr>
                   <th scope="row" className="mono">
-                    Langkah 3
+                    3_Hitung_Ejaan_&amp;_Kamus
                   </th>
                   <td data-label="Apa yang Dihitung">
-                    Hitung jarak edit Levenshtein, panjang maksimal, huruf awal,
-                    dan skor pola huruf (S_ejaan).
+                    Hitung kemiripan jarak edit S_lev, skor pola huruf S_ejaan,
+                    dan tampilkan prior kamus S_kamus.
                   </td>
                   <td data-label="Rumus Excel" className="mono">
-                    =MAX(LEN(...)), =1-(d/L), =IF(LEFT(...))
+                    =1-(C/D), =0.45*E+0.3*F+0.15*G+0.1*H
                   </td>
                 </tr>
                 <tr>
                   <th scope="row" className="mono">
-                    Langkah 4
+                    4_Hitung_FLAIR_2_Arah
                   </th>
                   <td data-label="Apa yang Dihitung">
-                    Hitung peluang Softmax id-forward &amp; id-backward,
-                    S_flair, Skor Akhir, dan status pemenang.
+                    Hitung Softmax LogP Forward &amp; Backward menjadi peluang
+                    P_fwd, P_bwd, lalu rata-rata S_flair.
                   </td>
                   <td data-label="Rumus Excel" className="mono">
-                    =EXP(...), =SUM(...), =IF(Skor=MAX(...))
+                    =EXP(...), =D/SUM(...), =0.5*E+0.5*H
                   </td>
                 </tr>
                 <tr>
                   <th scope="row" className="mono">
-                    Langkah 5
+                    5_Skor_Akhir_&amp;_Output
                   </th>
                   <td data-label="Apa yang Dihitung">
-                    Tarik kata baku pemenang per token dan susun kembali menjadi
-                    1 kalimat baku KBBI utuh.
+                    Gabungkan S_flair + S_ejaan + S_kamus dengan bobot Sheet 1,
+                    pilih argmax, dan susun kalimat baku akhir.
                   </td>
                   <td data-label="Rumus Excel" className="mono">
-                    =INDEX(..., MATCH(MAX(...))) &amp; Penggabungan Teks
+                    =INDEX(...,MATCH(MAX(...))), =IF(...)
                   </td>
                 </tr>
               </tbody>

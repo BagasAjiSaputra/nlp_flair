@@ -70,23 +70,30 @@ def main() -> None:
     print(f"\n   Exact match: {exact}/{len(samples)} ({exact/len(samples)*100:.1f}%)")
     print(f"   Mean token accuracy: {sum(tok_accs)/len(tok_accs):.1f}%")
 
-    print("\n4. Generating Master Presentation Excel Workbook (Single-Sheet Step-by-Step)...")
-    wb = build_simulation_workbook([res_makan])
+    print("\n4. Generating Master Presentation Excel Workbook (5-Sheet Format SIMULASI.xlsx)...")
+    wb = build_simulation_workbook([res_makan, res_makin])
     xlsx_path = save_workbook(wb, docs_dir / "simulasi_perhitungan_flair_kbbi.xlsx")
     print(f"   Saved Excel: {xlsx_path}")
 
     wb_check = load_workbook(xlsx_path, data_only=False)
+    expected_sheets = [
+        "1_Input_&_Preprocessing",
+        "2_Cek_KBBI_&_Kandidat",
+        "3_Hitung_Ejaan_&_Kamus",
+        "4_Hitung_FLAIR_2_Arah",
+        "5_Skor_Akhir_&_Output",
+    ]
     print("   Sheets:", wb_check.sheetnames)
-    assert wb_check.sheetnames == ["Simulasi_Perhitungan"]
-    ws = wb_check["Simulasi_Perhitungan"]
+    assert wb_check.sheetnames == expected_sheets
     formula_count = sum(
         1
-        for row in ws.iter_rows(values_only=True)
+        for sheet_name in wb_check.sheetnames
+        for row in wb_check[sheet_name].iter_rows(values_only=True)
         for val in row
         if isinstance(val, str) and val.startswith("=")
     )
-    print(f"   Active Excel formulas in Simulasi_Perhitungan: {formula_count}")
-    assert formula_count > 100, "Expected sequential live Excel formulas in Simulasi_Perhitungan!"
+    print(f"   Active Excel formulas across 5 sheets: {formula_count}")
+    assert formula_count > 100, "Expected live Excel formulas across 5 sheets!"
 
 
 if __name__ == "__main__":

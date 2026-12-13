@@ -39,9 +39,9 @@ Bagaimana cara sistem menebak maksud kalimat tersebut menjadi Bahasa Indonesia b
 
 ## 2. Rumus Sederhana (Versi Matematika & Excel)
 
-Seluruh rumus berikut terhubung langsung dengan 5 langkah pada sheet `Simulasi_Perhitungan` di [simulasi_perhitungan_flair_kbbi.xlsx](file:///home/bagas/Semester%207/nlp/docs/simulasi_perhitungan_flair_kbbi.xlsx).
+Seluruh rumus berikut terhubung langsung dengan 5 sheet sesuai tahapan flowchart pada [simulasi_perhitungan_flair_kbbi.xlsx](file:///home/bagas/Semester%207/nlp/docs/simulasi_perhitungan_flair_kbbi.xlsx) (format [SIMULASI.xlsx](file:///home/bagas/Semester%207/nlp/data/SIMULASI.xlsx)).
 
-### A. Langkah 3 — Skor Pola Huruf / Ejaan ($S_{\text{ejaan}}$)
+### A. Sheet 3 (`3_Hitung_Ejaan_&_Kamus`) — Skor Pola Huruf / Ejaan ($S_{\text{ejaan}}$)
 
 Tujuannya mengukur kemiripan bentuk huruf antara token singkatan dan kandidat kata baku (nilainya `0` sampai `1`):
 
@@ -49,22 +49,22 @@ Tujuannya mengukur kemiripan bentuk huruf antara token singkatan dan kandidat ka
    $$S_{\text{lev}} = \max\left(0,\; 1 - \frac{d}{L}\right)$$
    - $d$ = *edit distance* (jumlah minimum huruf yang ditambah, dihapus, atau diganti).
    - $L$ = panjang kata terpanjang antara singkatan dan kandidat.
-   - Rumus Excel: `=MAX(0,1-(C/D))` dengan `D` = `=MAX(LEN(A),LEN(SUBSTITUTE(B," ","")))`.
+   - Rumus Excel: `=1-(C/D)`.
 
 2. **Tiga Pendukung Pola Huruf Lainnya**:
    - $S_{\text{subseq}}$: proporsi huruf singkatan yang muncul berurutan di kandidat (`0` s.d. `1`).
    - $S_{\text{skel}}$: kecocokan kerangka konsonan (`1,0` jika sama persis, `0,7` jika urutan konsonannya termuat, `0,0` jika tidak).
-   - $S_{\text{awal}}$: bernilai `1` jika huruf pertamanya sama, `0` jika berbeda (Excel: `=IF(LEFT(LOWER(A),1)=LEFT(LOWER(B),1),1,0)`).
+   - $S_{\text{awal}}$: bernilai `1` jika huruf pertamanya sama, `0` jika berbeda.
 
 3. **Gabungan Skor Ejaan**:
    $$S_{\text{ejaan}} = 0{,}45 \cdot S_{\text{lev}} + 0{,}30 \cdot S_{\text{subseq}} + 0{,}15 \cdot S_{\text{skel}} + 0{,}10 \cdot S_{\text{awal}}$$
-   - Rumus Excel: `=0.45*E+0.30*F+0.15*G+0.10*H`
+   - Rumus Excel: `=0.45*E+0.3*F+0.15*G+0.1*H`
 
 Sementara itu, **$S_{\text{kamus}}$** bernilai antara `0,1` s.d. `1,0` berdasarkan seberapa kuat kandidat didukung oleh kamus singkatan (*IndoCollex*, *Kamus Alay*, aturan baku) dan keberadaannya di KBBI V.
 
 ---
 
-### B. Langkah 4 — Skor Konteks Dua Arah FLAIR ($S_{\text{flair}}$)
+### B. Sheet 4 (`4_Hitung_FLAIR_2_Arah`) — Skor Konteks Dua Arah FLAIR ($S_{\text{flair}}$)
 
 Model FLAIR (`id-forward` dan `id-backward`) mengeluarkan nilai **Log-Probabilitas** (sudah dikurangi baseline kata tunggal `0,45 × unigram_log_prob` agar kata yang terlalu umum tidak selalu menang).
 
@@ -74,42 +74,42 @@ $$P_i = \frac{e^{(x_i - x_{\max})}}{\sum_{j} e^{(x_j - x_{\max})}}$$
 
 - **Kenapa dikurangi $x_{\max}$ dulu?** Supaya pangkat eksponensial (`EXP`) stabil dan nilai terbesar menjadi $e^0 = 1$, sehingga di Excel pasti aman dari angka terlalu besar/kecil.
 - Di Excel, Softmax dibagi ke 2 langkah sederhana:
-  1. `Exp Fwd` = `=EXP(E-MAX($E$sr:$E$er))` (untuk Backward pakai kolom `H`).
-  2. `P_fwd` = `=F/SUM($F$sr:$F$er)` (nilai peluang agar jumlah semua kandidat satu token = `1,00`).
+  1. `Exp Fwd` = `=EXP(C-MAX($C$sr:$C$er))` (untuk Backward pakai kolom `F`).
+  2. `P_fwd` = `=D/SUM($D$sr:$D$er)` (nilai peluang agar jumlah semua kandidat satu token = `1,00`).
 
 Lalu peluang arah maju ($P_{\text{fwd}}$) dan arah mundur ($P_{\text{bwd}}$) dirata-ratakan sama besar:
 
 $$S_{\text{flair}} = 0{,}5 \cdot P_{\text{fwd}} + 0{,}5 \cdot P_{\text{bwd}}$$
 
-- Rumus Excel: `=0.5*G+0.5*J`
+- Rumus Excel: `=0.5*E+0.5*H`
 
 ---
 
-### C. Langkah 4 — Skor Akhir Terbobot & Penentuan Pemenang
+### C. Sheet 5 (`5_Skor_Akhir_&_Output`) — Skor Akhir Terbobot & Penentuan Pemenang
 
-Skor dari ketiga juri digabung sesuai parameter bobot di sel `C6:C8` Excel ($\alpha = 0{,}50$, $\beta = 0{,}30$, $\gamma = 0{,}20$):
+Skor dari ketiga juri digabung sesuai parameter bobot di Sheet `1_Input_&_Preprocessing` sel `B6:B8` ($\alpha = 0{,}50$, $\beta = 0{,}30$, $\gamma = 0{,}20$):
 
 $$\text{Skor Akhir} = \alpha \cdot S_{\text{flair}} + \beta \cdot S_{\text{ejaan}} + \gamma \cdot S_{\text{kamus}}$$
 
 $$\text{Skor Akhir} = 0{,}50 \cdot S_{\text{flair}} + 0{,}30 \cdot S_{\text{ejaan}} + 0{,}20 \cdot S_{\text{kamus}}$$
 
-- Rumus Excel: `=$C$6*K+$C$7*C+$C$8*D`
-- Kolom keputusan: `=IF(L=MAX($L$sr:$L$er),"TERPILIH","-")`
+- Rumus Excel: `='1_Input_&_Preprocessing'!$B$6*C+'1_Input_&_Preprocessing'!$B$7*D+'1_Input_&_Preprocessing'!$B$8*E`
+- Kolom keputusan: `=IF(F=MAX($F$sr:$F$er),"TERPILIH","-")`
 
 ---
 
-### D. Langkah 5 — Ambil Pemenang & Susun Kalimat Baku
+### D. Sheet 5 — Ambil Pemenang & Susun Kalimat Baku
 
-Untuk setiap token singkatan, Excel otomatis mengambil kata pemenang dari Langkah 4 menggunakan fungsi standar:
+Untuk setiap token singkatan, Excel otomatis mengambil kata pemenang menggunakan fungsi standar:
 
-- Ambil kata terpilih: `=INDEX(B:B,MATCH(MAX(L:L),L:L,0))`
-- Gabungkan semua kata terpilih dari atas ke bawah menjadi satu kalimat di sel `D98`, lalu tampilkan di header `H3` (`=D98`).
+- Ambil kata terpilih: `=INDEX(B:B,MATCH(MAX(F:F),F:F,0))`
+- Bagian bawah Sheet 5 (`HASIL AKHIR REKONSTRUKSI KALIMAT BAKU KBBI`) menggabungkan pemenang tiap token dengan kata baku yang dipertahankan dari Sheet 2 menjadi kalimat baku utuh.
 
 ---
 
 ## 3. Contoh Hitung Nyata (Token `"mkn"` pada `"sy blm mkn dr pagi"`)
 
-Berikut angka asli dari baris `75–77` sheet `Simulasi_Perhitungan` saat menilai `"mkn"` dengan konteks kiri **`"saya belum"`** dan konteks kanan **`"dari pagi"`**:
+Berikut angka asli pada Sheet 3–5 saat menilai `"mkn"` dengan konteks kiri **`"saya belum"`** dan konteks kanan **`"dari pagi"`**:
 
 ### Step 1: Hitung $S_{\text{ejaan}}$ untuk kandidat `"makan"`
 - Singkatan `"mkn"` (3 huruf) ke `"makan"` (5 huruf): butuh sisip 2 huruf `a`, jadi $d = 2$ dan $L = 5$.
@@ -138,4 +138,4 @@ Berikut angka asli dari baris `75–77` sheet `Simulasi_Perhitungan` saat menila
 2. **"Kenapa tidak pakai FLAIR 100%, harus digabung Ejaan dan Kamus?"**
    > *"Bobot terbesar tetap di FLAIR (50%), tapi Ejaan (30%) dan Kamus KBBI/Gaul (20%) menjaga agar kandidatnya tetap mirip secara huruf dan pasti kata baku KBBI, bukan kata asing yang kebetulan nyambung di kalimat."*
 3. **"Apakah hitungan di Excel-nya statis atau hidup?"**
-   > *"Rumusnya hidup di 1 sheet `Simulasi_Perhitungan`. Jika bobot `C6:C8` diubah, nilai Softmax, Skor Akhir, pemenang `INDEX/MATCH`, sampai kalimat output di sel `H3` ikut berubah otomatis."*
+   > *"Rumusnya hidup di 5 sheet berurutan (`1_Input_&_Preprocessing` sampai `5_Skor_Akhir_&_Output`). Jika bobot `B6:B8` di Sheet 1 diubah, nilai Skor Akhir, pemenang `INDEX/MATCH`, sampai kalimat output di Sheet 5 ikut berubah otomatis."*

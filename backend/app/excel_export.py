@@ -1,414 +1,425 @@
 """
-Generator Workbook Simulasi Perhitungan Excel (.xlsx) Runtut Langkah demi Langkah.
+Generator Workbook Simulasi Perhitungan Excel (.xlsx) Format 5 Sheet (Sesuai Flowchart).
 
-Menghasilkan 1 sheet utama per kalimat (`Simulasi_Perhitungan`) yang mengalir lurus
-dari atas ke bawah:
-  - Pengaturan Bobot Rumus (terhubung ke seluruh perhitungan)
-  - Langkah 1: Preprocessing & Tokenisasi
-  - Langkah 2: Pengecekan Kamus KBBI V
-  - Langkah 3: Skor Pola Huruf (S_ejaan) & Prior Kamus (S_kamus)
-  - Langkah 4: Skor Konteks 2 Arah FLAIR (id-forward & id-backward) + Skor Akhir
-  - Langkah 5: Rekap Kata Terpilih (INDEX/MATCH) & Kalimat Baku KBBI
+Menghasilkan 5 sheet yang mengikuti tahapan flowchart dari input sampai output kalimat:
+  1. 1_Input_&_Preprocessing : Parameter bobot, input komentar, tokenisasi & kerangka konsonan
+  2. 2_Cek_KBBI_&_Kandidat  : Cek KBBI V & daftar kandidat yang dibangkitkan
+  3. 3_Hitung_Ejaan_&_Kamus  : Rumus Edit Distance -> S_lev & Skor Pola Huruf (S_ejaan) + Prior Kamus
+  4. 4_Hitung_FLAIR_2_Arah   : Softmax id-forward & id-backward + rata-rata S_flair
+  5. 5_Skor_Akhir_&_Output   : Skor akhir terbobot, argmax (INDEX/MATCH), & output kalimat baku KBBI
 """
 
 from __future__ import annotations
 
+import re
 from io import BytesIO
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
 from openpyxl import Workbook
-from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.styles import Alignment, Border, Font, Side
 from openpyxl.utils import get_column_letter
 
-HEADER_FILL = PatternFill("solid", fgColor="1E3A8A")
-STEP_FILL = PatternFill("solid", fgColor="E2E8F0")
-SUBHEADER_FILL = PatternFill("solid", fgColor="EFF6FF")
-TEAL_FILL = PatternFill("solid", fgColor="CCFBF1")
-AMBER_FILL = PatternFill("solid", fgColor="FEF3C7")
-ALT_ROW_FILL = PatternFill("solid", fgColor="F8FAFC")
+SHEET_NAMES = [
+    "1_Input_&_Preprocessing",
+    "2_Cek_KBBI_&_Kandidat",
+    "3_Hitung_Ejaan_&_Kamus",
+    "4_Hitung_FLAIR_2_Arah",
+    "5_Skor_Akhir_&_Output",
+]
 
-THIN_SIDE = Side(style="thin", color="CBD5E1")
+THIN_SIDE = Side(style="thin", color="000000")
 CELL_BORDER = Border(left=THIN_SIDE, right=THIN_SIDE, top=THIN_SIDE, bottom=THIN_SIDE)
 
-FONT_TITLE = Font(name="Calibri", size=14, bold=True, color="0F172A")
-FONT_SUBTITLE = Font(name="Calibri", size=10, italic=True, color="475569")
-FONT_STEP = Font(name="Calibri", size=11, bold=True, color="0F172A")
-FONT_HEADER = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
-FONT_BOLD = Font(name="Calibri", size=10, bold=True, color="0F172A")
-FONT_DATA = Font(name="Calibri", size=10, color="0F172A")
-FONT_FORMULA = Font(name="Calibri", size=10, color="1D4ED8")
-FONT_WINNER = Font(name="Calibri", size=10, bold=True, color="0F766E")
-
-STATUS_LABELS = {
-    "baku_kbbi": "Baku KBBI",
-    "non_word": "Tanda Baca / Angka",
-    "singkatan_gaul": "Singkatan / Gaul",
-    "oov_tidak_baku": "Tidak Baku (OOV)",
-    "tidak_baku_ejaan": "Ejaan Tidak Baku KBBI",
-    "ragam_cakapan": "Ragam Cakapan",
-}
+FONT_TITLE = Font(name="Calibri", size=13, bold=True)
+FONT_SUBTITLE = Font(name="Calibri", size=11, bold=False)
+FONT_BOLD = Font(name="Calibri", size=11, bold=True)
+FONT_DATA = Font(name="Calibri", size=11, bold=False)
 
 
-def _style_range(ws, min_col: int, min_row: int, max_col: int, max_row: int, fill=None, font=None, align=None):
+def _apply_table_style(
+    ws,
+    min_col: int,
+    min_row: int,
+    max_col: int,
+    max_row: int,
+    bold: bool = False,
+    align_h: str | None = None,
+    wrap_text: bool = False,
+) -> None:
+    font = FONT_BOLD if bold else FONT_DATA
     for row in ws.iter_rows(min_row=min_row, max_row=max_row, min_col=min_col, max_col=max_col):
         for cell in row:
             cell.border = CELL_BORDER
-            if fill is not None:
-                cell.fill = fill
-            if font is not None:
-                cell.font = font
-            if align is not None:
-                cell.alignment = align
+            cell.font = font
+            if align_h is not None or wrap_text:
+                cell.alignment = Alignment(horizontal=align_h, vertical="center" if wrap_text else None, wrap_text=wrap_text)
 
 
-def _write_step_banner(ws, row: int, text: str, max_col: int = 13) -> int:
-    ws.cell(row=row, column=1, value=text)
-    ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=max_col)
-    _style_range(ws, 1, row, max_col, row, fill=STEP_FILL, font=FONT_STEP, align=Alignment(vertical="center"))
-    ws.row_dimensions[row].height = 22
-    return row + 1
-
-
-def _populate_single_sheet(ws, analysis: Dict[str, Any]) -> None:
+def _write_sheet_header(ws, title: str, subtitle: str) -> None:
     ws.views.sheetView[0].showGridLines = True
-    tokens = analysis["tokens"]
-    weights = analysis.get("weights", {"flair": 0.50, "spelling": 0.30, "lexicon": 0.20})
-
-    # =====================================================
-    # HEADER & BOBOT RUMUS
-    # =====================================================
-    ws["A1"] = "SIMULASI PERHITUNGAN NORMALISASI TEKS KOMENTAR MEDIA SOSIAL (FLAIR + KBBI V)"
+    ws["A1"] = title
     ws["A1"].font = FONT_TITLE
-    ws["A2"] = "Semua sel biru dihitung otomatis oleh rumus Excel secara berurutan dari Langkah 1 sampai Langkah 5."
+    ws["A2"] = subtitle
     ws["A2"].font = FONT_SUBTITLE
 
-    ws["A3"] = "Kalimat Input:"
-    ws["A3"].font = FONT_BOLD
-    ws["B3"] = analysis["input_text"]
-    ws.merge_cells("B3:F3")
-    _style_range(ws, 1, 3, 6, 3, fill=AMBER_FILL, font=FONT_BOLD)
 
-    ws["G3"] = "Output Baku:"
-    ws["G3"].font = FONT_BOLD
-    ws.merge_cells("H3:M3")
-    # Akan dihubungkan ke sel kalimat hasil pada Langkah 5 di bagian akhir fungsi
+def _highlight_token_in_sentence(tokens: List[Dict[str, Any]], target_idx: int) -> str:
+    parts: List[str] = []
+    for t in tokens:
+        txt = f"[{t['preprocessed']}]" if t["index"] == target_idx else t["preprocessed"]
+        if not parts:
+            parts.append(txt)
+        elif t["preprocessed"] in {".", ",", "!", "?", ":", ";", ")", "]", "}"} or parts[-1] in {"(", "[", "{"}:
+            parts[-1] += txt
+        else:
+            parts.append(txt)
+    return " ".join(parts)
 
-    ws["A5"] = "Komponen Bobot"
-    ws["B5"] = "Simbol"
-    ws["C5"] = "Nilai"
-    ws["D5"] = "Rumus yang Dipakai"
-    ws.merge_cells("D5:M5")
-    _style_range(ws, 1, 5, 13, 5, fill=HEADER_FILL, font=FONT_HEADER)
 
-    bobot_rows = [
-        ("Bobot Konteks FLAIR", "alpha", float(weights["flair"]), "S_flair = 0.5 * P_fwd + 0.5 * P_bwd (gabungan arah maju dan mundur FLAIR)"),
-        ("Bobot Pola Huruf / Ejaan", "beta", float(weights["spelling"]), "S_ejaan = 0.45*S_lev + 0.30*S_subseq + 0.15*S_skel + 0.10*S_awal"),
-        ("Bobot Prior Kamus", "gamma", float(weights["lexicon"]), "S_kamus = dukungan kamus IndoCollex, Kamus Alay, dan KBBI V"),
+def _summarize_sources(candidates: List[Dict[str, Any]]) -> str:
+    tags: List[str] = []
+    for cand in candidates:
+        for part in str(cand.get("source", "")).split("+"):
+            cleaned = part.strip()
+            if cleaned and cleaned not in tags:
+                tags.append(cleaned)
+    return " + ".join(tags[:3]) if tags else "Leksikon Kolokial + Pola Konsonan KBBI"
+
+
+def _build_sheet1(ws, analyses: List[Dict[str, Any]]) -> None:
+    _write_sheet_header(
+        ws,
+        "TAHAP 1 & 2 FLOWCHART: INPUT KOMENTAR, PREPROCESSING & TOKENISASI",
+        "Alur: Mulai -> Input Komentar -> Normalisasi huruf berulang & pecah token (w1..wn) + Kerangka Konsonan.",
+    )
+    weights = analyses[0].get("weights", {"flair": 0.50, "spelling": 0.30, "lexicon": 0.20})
+
+    # A. Parameter Bobot Sistem
+    ws["A4"] = "A. Parameter Bobot Sistem"
+    ws["A4"].font = FONT_BOLD
+    for c_i, h in enumerate(["Komponen", "Bobot", "Keterangan"], start=1):
+        ws.cell(5, c_i, h)
+    _apply_table_style(ws, 1, 5, 3, 5, bold=True)
+
+    weight_rows = [
+        ("Skor Konteks FLAIR (S_flair)", float(weights["flair"]), "Rata-rata probabilitas arah maju (id-forward) & mundur (id-backward)"),
+        ("Skor Pola Huruf / Ejaan (S_ejaan)", float(weights["spelling"]), "0.45*S_lev + 0.30*S_subseq + 0.15*S_skel + 0.10*S_awal"),
+        ("Skor Prior Kamus (S_kamus)", float(weights["lexicon"]), "Dukungan kamus IndoCollex, Kamus Alay, dan Redirect KBBI V"),
     ]
-    for offset, (nama, sym, val, ket) in enumerate(bobot_rows):
-        r = 6 + offset
-        ws[f"A{r}"] = nama
-        ws[f"B{r}"] = sym
-        ws[f"C{r}"] = val
-        ws[f"C{r}"].number_format = "0.00"
-        ws[f"D{r}"] = ket
-        ws.merge_cells(start_row=r, start_column=4, end_row=r, end_column=13)
-        _style_range(ws, 1, r, 13, r, fill=ALT_ROW_FILL, font=FONT_DATA)
-        ws[f"C{r}"].font = FONT_BOLD
-        ws[f"C{r}"].alignment = Alignment(horizontal="right")
+    for idx, (label, val, desc) in enumerate(weight_rows, start=6):
+        ws.cell(idx, 1, label)
+        b_cell = ws.cell(idx, 2, val)
+        b_cell.number_format = "0.00"
+        ws.cell(idx, 3, desc)
+        _apply_table_style(ws, 1, idx, 3, idx, bold=False, align_h="left")
 
-    ws["A9"] = "Total Bobot"
-    ws["B9"] = "alpha+beta+gamma"
-    ws["C9"] = "=SUM(C6:C8)"
-    ws["C9"].number_format = "0.00"
-    ws["D9"] = "Harus sama dengan 1.00 (coba ubah C6..C8 untuk melihat perubahan skor otomatis)"
-    ws.merge_cells("D9:M9")
-    _style_range(ws, 1, 9, 13, 9, fill=SUBHEADER_FILL, font=FONT_BOLD)
-    ws["C9"].font = FONT_FORMULA
-    ws["C9"].alignment = Alignment(horizontal="right")
+    ws.cell(9, 1, "Total Bobot")
+    ws.cell(9, 2, "=SUM(B6:B8)").number_format = "0.00"
+    ws.cell(9, 3, "Harus bernilai 1.00")
+    _apply_table_style(ws, 1, 9, 3, 9, bold=True, align_h="left")
 
-    # =====================================================
-    # LANGKAH 1: PREPROCESSING & TOKENISASI
-    # =====================================================
-    r = _write_step_banner(ws, 11, "LANGKAH 1: Preprocessing & Pemecahan Kata (Tokenisasi)", max_col=6)
-    h1 = ["No", "Token Asli", "Hasil Preprocessing", "Pola Konsonan", "Keterangan", "Jenis"]
-    for c_i, h in enumerate(h1, start=1):
-        ws.cell(row=r, column=c_i, value=h)
-    _style_range(ws, 1, r, 6, r, fill=HEADER_FILL, font=FONT_HEADER, align=Alignment(horizontal="center"))
-    r += 1
+    # B. Input Kalimat Komentar Uji
+    ws["A11"] = "B. Input Kalimat Komentar Uji"
+    ws["A11"].font = FONT_BOLD
+    for c_i, h in enumerate(["No", "Kalimat Input", "Setelah Preprocessing", "Jumlah Token"], start=1):
+        ws.cell(12, c_i, h)
+    _apply_table_style(ws, 1, 12, 4, 12, bold=True)
 
-    step1_rows: Dict[int, int] = {}
-    for tok in tokens:
-        step1_rows[tok["index"]] = r
-        vals = [
-            tok["index"] + 1,
-            tok["original"],
-            tok["preprocessed"],
-            tok["consonant_skeleton"] or "-",
-            "Huruf berulang dirapikan / huruf kecil" if tok["original"] != tok["preprocessed"] else "Tetap sesuai input",
-            "Kata" if tok["status"] != "non_word" else "Non-Kata",
-        ]
-        for c_i, v in enumerate(vals, start=1):
-            ws.cell(row=r, column=c_i, value=v)
-        _style_range(ws, 1, r, 6, r, fill=ALT_ROW_FILL if r % 2 == 0 else None, font=FONT_DATA)
+    r = 13
+    for s_idx, analysis in enumerate(analyses, start=1):
+        ws.cell(r, 1, f"Kalimat {s_idx}")
+        ws.cell(r, 2, analysis["input_text"])
+        ws.cell(r, 3, analysis["preprocessed_text"])
+        ws.cell(r, 4, len(analysis["tokens"]))
+        _apply_table_style(ws, 1, r, 4, r, bold=False)
         r += 1
 
-    # =====================================================
-    # LANGKAH 2: PENGECEKAN KAMUS KBBI V
-    # =====================================================
+    # C. Hasil Tokenisasi & Kerangka Konsonan
     r += 1
-    r = _write_step_banner(ws, r, "LANGKAH 2: Pengecekan Kata di Kamus KBBI V", max_col=6)
-    h2 = ["No", "Token", "Status di KBBI V", "Tindakan Pipeline (Rumus IF)", "Alasan Deteksi", "Masuk FLAIR?"]
-    for c_i, h in enumerate(h2, start=1):
-        ws.cell(row=r, column=c_i, value=h)
-    _style_range(ws, 1, r, 6, r, fill=HEADER_FILL, font=FONT_HEADER, align=Alignment(horizontal="center"))
+    ws.cell(r, 1, "C. Hasil Tokenisasi & Kerangka Konsonan (Buang Huruf Vokal)").font = FONT_BOLD
+    r += 1
+    for c_i, h in enumerate(["Kalimat", "Urutan Token (wi)", "Token Asli", "Hasil Preprocessing", "Kerangka Konsonan"], start=1):
+        ws.cell(r, c_i, h)
+    _apply_table_style(ws, 1, r, 5, r, bold=True)
     r += 1
 
-    step2_rows: Dict[int, int] = {}
-    for tok in tokens:
-        step2_rows[tok["index"]] = r
-        s1_r = step1_rows[tok["index"]]
-        status_label = STATUS_LABELS.get(tok["status"], tok["status"])
-        vals = [
-            f"=A{s1_r}",
-            f"=C{s1_r}",
-            status_label,
-            f'=IF(OR(C{r}="Baku KBBI",C{r}="Tanda Baca / Angka"),"Pertahankan Kata","Cari Kandidat & Hitung FLAIR")',
-            tok["reason"],
-            f'=IF(OR(C{r}="Baku KBBI",C{r}="Tanda Baca / Angka"),"TIDAK","YA")',
-        ]
-        for c_i, v in enumerate(vals, start=1):
-            ws.cell(row=r, column=c_i, value=v)
-        fill = AMBER_FILL if tok["changed"] else (TEAL_FILL if tok["status"] == "baku_kbbi" else None)
-        _style_range(ws, 1, r, 6, r, fill=fill, font=FONT_DATA)
-        ws.cell(row=r, column=4).font = FONT_FORMULA
-        ws.cell(row=r, column=6).font = FONT_FORMULA
-        r += 1
-
-    # =====================================================
-    # LANGKAH 3: HITUNG POLA HURUF (S_ejaan) & PRIOR KAMUS
-    # =====================================================
-    r += 1
-    r = _write_step_banner(ws, r, "LANGKAH 3: Pembangkitan Kandidat & Skor Pola Huruf (S_ejaan) + Prior Kamus", max_col=10)
-    h3 = [
-        "Token Asli",
-        "Kandidat KBBI",
-        "Jarak Edit (d)",
-        "Panjang Maks (L)",
-        "S_lev = 1 - d/L",
-        "Urutan Huruf (S_subseq)",
-        "Pola Konsonan (S_skel)",
-        "Huruf Awal (S_awal)",
-        "Skor Ejaan (S_ejaan)",
-        "Prior Kamus (S_kamus)",
-    ]
-    for c_i, h in enumerate(h3, start=1):
-        ws.cell(row=r, column=c_i, value=h)
-    _style_range(ws, 1, r, 10, r, fill=HEADER_FILL, font=FONT_HEADER, align=Alignment(horizontal="center", wrap_text=True))
-    ws.row_dimensions[r].height = 28
-    r += 1
-
-    step3_cand_rows: Dict[tuple[int, int], int] = {}
-    norm_tokens = [t for t in tokens if t["candidates"]]
-    for tok in norm_tokens:
-        for c_idx, cand in enumerate(tok["candidates"]):
-            step3_cand_rows[(tok["index"], c_idx)] = r
-            vals = [
-                tok["preprocessed"],
-                cand["word"],
-                cand["edit_distance"],
-                f'=MAX(LEN(A{r}),LEN(SUBSTITUTE(B{r}," ","")))',
-                f"=MAX(0,1-(C{r}/D{r}))",
-                cand["subseq_ratio"],
-                cand["skeleton_match"],
-                f"=IF(LEFT(LOWER(A{r}),1)=LEFT(LOWER(B{r}),1),1,0)",
-                f"=0.45*E{r}+0.30*F{r}+0.15*G{r}+0.10*H{r}",
-                cand["lexicon_prior"],
-            ]
-            for c_i, v in enumerate(vals, start=1):
-                cell = ws.cell(row=r, column=c_i, value=v)
-                if c_i in (5, 6, 7, 8, 9, 10):
-                    cell.number_format = "0.0000"
-                elif c_i in (3, 4):
-                    cell.number_format = "0"
-            _style_range(ws, 1, r, 10, r, fill=TEAL_FILL if cand["is_winner"] else (ALT_ROW_FILL if r % 2 == 0 else None), font=FONT_DATA)
-            for f_c in (4, 5, 8, 9):
-                ws.cell(row=r, column=f_c).font = FONT_WINNER if cand["is_winner"] else FONT_FORMULA
+    for s_idx, analysis in enumerate(analyses, start=1):
+        for tok in analysis["tokens"]:
+            ws.cell(r, 1, f"Kalimat {s_idx}")
+            ws.cell(r, 2, f"w{tok['index'] + 1}")
+            ws.cell(r, 3, tok["original"])
+            ws.cell(r, 4, tok["preprocessed"])
+            ws.cell(r, 5, tok["consonant_skeleton"] or "-")
+            _apply_table_style(ws, 1, r, 5, r, bold=False)
             r += 1
 
-    # =====================================================
-    # LANGKAH 4: PENILAIAN KONTEKS DUA ARAH FLAIR & SKOR AKHIR
-    # =====================================================
-    r += 1
-    r = _write_step_banner(ws, r, "LANGKAH 4: Perhitungan Konteks FLAIR (Forward & Backward) + Skor Akhir Terbobot", max_col=13)
-    h4 = [
-        "Token Asli",
-        "Kandidat KBBI",
-        "S_ejaan",
-        "S_kamus",
-        "Log-Prob Forward",
-        "Exp Fwd",
-        "P_fwd (Softmax)",
-        "Log-Prob Backward",
-        "Exp Bwd",
-        "P_bwd (Softmax)",
-        "S_flair (2 Arah)",
-        "Skor Akhir",
-        "Keputusan",
-    ]
-
-    step4_ranges: Dict[int, tuple[int, int]] = {}
-    for tok in norm_tokens:
-        # Banner konteks kiri & kanan untuk token ini
-        ws.cell(
-            row=r,
-            column=1,
-            value=(
-                f'Token #{tok["index"] + 1}: "{tok["preprocessed"]}" | '
-                f'Konteks Kiri (Forward ->): "{tok["left_context"] or "<awal>"}" | '
-                f'Konteks Kanan (<- Backward): "{tok["right_context"] or "<akhir>"}"'
-            ),
-        )
-        ws.merge_cells(start_row=r, start_column=1, end_row=r, end_column=13)
-        _style_range(ws, 1, r, 13, r, fill=SUBHEADER_FILL, font=FONT_BOLD)
-        r += 1
-
-        for c_i, h in enumerate(h4, start=1):
-            ws.cell(row=r, column=c_i, value=h)
-        _style_range(ws, 1, r, 13, r, fill=HEADER_FILL, font=FONT_HEADER, align=Alignment(horizontal="center", wrap_text=True))
-        ws.row_dimensions[r].height = 28
-        r += 1
-
-        cands = tok["candidates"]
-        sr, er = r, r + len(cands) - 1
-        step4_ranges[tok["index"]] = (sr, er)
-
-        for c_idx, cand in enumerate(cands):
-            s3_r = step3_cand_rows[(tok["index"], c_idx)]
-            vals = [
-                f"=A{s3_r}",
-                f"=B{s3_r}",
-                f"=I{s3_r}",
-                f"=J{s3_r}",
-                cand["forward_log_prob"],
-                f"=EXP(E{r}-MAX($E${sr}:$E${er}))",
-                f"=F{r}/SUM($F${sr}:$F${er})",
-                cand["backward_log_prob"],
-                f"=EXP(H{r}-MAX($H${sr}:$H${er}))",
-                f"=I{r}/SUM($I${sr}:$I${er})",
-                f"=0.5*G{r}+0.5*J{r}",
-                f"=$C$6*K{r}+$C$7*C{r}+$C$8*D{r}",
-                f'=IF(L{r}=MAX($L${sr}:$L${er}),"TERPILIH","-")',
-            ]
-            for c_i, v in enumerate(vals, start=1):
-                cell = ws.cell(row=r, column=c_i, value=v)
-                if 3 <= c_i <= 12:
-                    cell.number_format = "0.0000"
-            _style_range(ws, 1, r, 13, r, fill=TEAL_FILL if cand["is_winner"] else None, font=FONT_DATA)
-            for f_c in (1, 2, 3, 4, 6, 7, 9, 10, 11, 12, 13):
-                ws.cell(row=r, column=f_c).font = FONT_WINNER if cand["is_winner"] else FONT_FORMULA
-            r += 1
-        r += 1
-
-    # =====================================================
-    # LANGKAH 5: REKAP PEMENANG & SUSUN KALIMAT AKHIR
-    # =====================================================
-    r = _write_step_banner(ws, r, "LANGKAH 5: Rekap Kata Terpilih (INDEX/MATCH) & Susun Kalimat Baku KBBI", max_col=6)
-    h5 = ["No", "Token Asli", "Status", "Kata Baku Terpilih (Rumus)", "Skor Akhir", "Keterangan"]
-    for c_i, h in enumerate(h5, start=1):
-        ws.cell(row=r, column=c_i, value=h)
-    _style_range(ws, 1, r, 6, r, fill=HEADER_FILL, font=FONT_HEADER, align=Alignment(horizontal="center"))
-    r += 1
-
-    winner_cells: List[tuple[int, str]] = []
-    for tok in tokens:
-        s1_r = step1_rows[tok["index"]]
-        s2_r = step2_rows[tok["index"]]
-        if tok["index"] in step4_ranges:
-            sr, er = step4_ranges[tok["index"]]
-            chosen_formula = f"=INDEX(B{sr}:B{er},MATCH(MAX(L{sr}:L{er}),L{sr}:L{er},0))"
-            score_formula = f"=MAX(L{sr}:L{er})"
-            note = "Dipilih oleh FLAIR + Ejaan + Kamus"
-        else:
-            chosen_formula = f"=C{s1_r}"
-            score_formula = "-"
-            note = "Langsung dipertahankan (sudah baku)"
-
-        vals = [f"=A{s1_r}", f"=B{s1_r}", f"=C{s2_r}", chosen_formula, score_formula, note]
-        for c_i, v in enumerate(vals, start=1):
-            cell = ws.cell(row=r, column=c_i, value=v)
-            if c_i == 5 and isinstance(v, str) and v.startswith("="):
-                cell.number_format = "0.0000"
-        _style_range(ws, 1, r, 6, r, fill=TEAL_FILL if tok["changed"] else (ALT_ROW_FILL if r % 2 == 0 else None), font=FONT_DATA)
-        ws.cell(row=r, column=4).font = FONT_WINNER
-        if isinstance(score_formula, str) and score_formula.startswith("="):
-            ws.cell(row=r, column=5).font = FONT_FORMULA
-
-        winner_cells.append((tok["index"], f"D{r}"))
-        r += 1
-
-    # Baris akhir: gabungkan hasil Langkah 5 menjadi 1 kalimat baku utuh
-    sentence_parts: List[str] = []
-    for idx, cell_ref in winner_cells:
-        tok = tokens[idx]
-        w = tok["normalized"]
-        if not sentence_parts:
-            sentence_parts.append(cell_ref)
-        elif w == "nya" or w in {".", ",", "!", "?", ":", ";", ")", "]", "}"}:
-            sentence_parts[-1] = f"{sentence_parts[-1]}&{cell_ref}"
-        else:
-            sentence_parts.append(f'" "&{cell_ref}')
-
-    final_sentence_formula = "=" + "&".join(sentence_parts) if sentence_parts else '=""'
-    # Bersihkan '&&' menjadi '&' jika ada penggabungan berurutan
-    final_sentence_formula = final_sentence_formula.replace("&&", "&")
-
-    ws.cell(row=r, column=1, value="Kalimat Baku Akhir:")
-    ws.merge_cells(start_row=r, start_column=1, end_row=r, end_column=3)
-    ws.cell(row=r, column=4, value=final_sentence_formula)
-    ws.merge_cells(start_row=r, start_column=4, end_row=r, end_column=6)
-    _style_range(ws, 1, r, 6, r, fill=TEAL_FILL, font=FONT_WINNER)
-    ws["H3"] = f"=D{r}"
-    _style_range(ws, 7, 3, 13, 3, fill=TEAL_FILL, font=FONT_WINNER)
-
-    # Atur lebar kolom agar rapi dan mudah dibaca di layar proyektor
-    col_widths = {
-        1: 18,
-        2: 20,
-        3: 20,
-        4: 24,
-        5: 17,
-        6: 22,
-        7: 17,
-        8: 17,
-        9: 16,
-        10: 17,
-        11: 16,
-        12: 14,
-        13: 14,
-    }
-    for col_idx, width in col_widths.items():
+    max_sent_len = max((len(a["input_text"]) for a in analyses), default=20)
+    for col_idx, width in {
+        1: 38,
+        2: max(28, min(max_sent_len + 4, 52)),
+        3: max(58, min(max_sent_len + 4, 66)),
+        4: 22,
+        5: 22,
+    }.items():
         ws.column_dimensions[get_column_letter(col_idx)].width = width
+
+
+def _build_sheet2(ws, analyses: List[Dict[str, Any]]) -> Dict[Tuple[int, int], int]:
+    _write_sheet_header(
+        ws,
+        "TAHAP 3 & 4 FLOWCHART: CEK KBBI V & PEMBANGKITAN KANDIDAT",
+        "Cabang Flowchart: Jika token valid di KBBI V -> Pertahankan. Jika tidak -> Bangkitkan kandidat KBBI.",
+    )
+    headers = [
+        "Kalimat",
+        "Token (wi)",
+        "Ada di KBBI V?",
+        "Keputusan Flowchart",
+        "Daftar Kandidat KBBI yang Dibangkitkan",
+        "Sumber Kandidat / Alasan",
+    ]
+    for c_i, h in enumerate(headers, start=1):
+        ws.cell(4, c_i, h)
+    _apply_table_style(ws, 1, 4, 6, 4, bold=True, align_h="center")
+
+    step2_token_row: Dict[Tuple[int, int], int] = {}
+    r = 5
+    for s_idx, analysis in enumerate(analyses, start=1):
+        for tok in analysis["tokens"]:
+            step2_token_row[(s_idx, tok["index"])] = r
+            has_cands = bool(tok["candidates"])
+            if tok["status"] == "baku_kbbi":
+                ada_kbbi = "Ya"
+            elif tok["status"] == "non_word":
+                ada_kbbi = "Non-Kata"
+            else:
+                ada_kbbi = "Tidak"
+
+            if has_cands:
+                keputusan = "Masuk Hitung Kandidat (Sheet 3-5)"
+                cand_list = ", ".join(c["word"] for c in tok["candidates"])
+                source_note = _summarize_sources(tok["candidates"])
+            else:
+                if tok["status"] == "baku_kbbi":
+                    keputusan = "Pertahankan Token (Baku KBBI)"
+                elif tok["status"] == "non_word":
+                    keputusan = "Pertahankan Token (Non-Kata)"
+                elif tok["changed"]:
+                    keputusan = f'Ubah Langsung -> "{tok["normalized"]}"'
+                else:
+                    keputusan = "Pertahankan Token (OOV)"
+                cand_list = tok["normalized"] if tok["changed"] else "-"
+                source_note = tok["reason"]
+
+            for c_i, val in enumerate([f"Kalimat {s_idx}", tok["preprocessed"], ada_kbbi, keputusan, cand_list, source_note], start=1):
+                ws.cell(r, c_i, val)
+            _apply_table_style(ws, 1, r, 6, r, bold=False)
+            r += 1
+
+    for col_idx, width in {1: 14, 2: 18, 3: 16, 4: 36, 5: 46, 6: 42}.items():
+        ws.column_dimensions[get_column_letter(col_idx)].width = width
+    return step2_token_row
+
+
+def _build_sheets_3_to_5(
+    ws3,
+    ws4,
+    ws5,
+    analyses: List[Dict[str, Any]],
+    step2_token_row: Dict[Tuple[int, int], int],
+) -> None:
+    _write_sheet_header(
+        ws3,
+        "TAHAP 5 FLOWCHART: HITUNG SKOR POLA HURUF (S_ejaan) & PRIOR KAMUS (S_kamus)",
+        "S_lev dan S_ejaan dihitung dengan rumus Excel aktif untuk setiap token yang dinormalisasi.",
+    )
+    _write_sheet_header(
+        ws4,
+        "TAHAP 6 FLOWCHART: EVALUASI KONTEKS DUA ARAH FLAIR (id-forward & id-backward)",
+        "Menghitung P_fwd (kiri -> kanan), P_bwd (kanan -> kiri) dengan Softmax, lalu rata-rata menjadi S_flair.",
+    )
+    _write_sheet_header(
+        ws5,
+        "TAHAP 7 & 8 FLOWCHART: SKOR AKHIR, PEMILIHAN KANDIDAT (argmax) & OUTPUT KALIMAT",
+        "Menggabungkan S_flair (Sheet 4) + S_ejaan & S_kamus (Sheet 3) dengan bobot di Sheet 1, lalu memilih skor tertinggi.",
+    )
+
+    h3 = ["Kalimat", "Kandidat KBBI", "Edit Dist (d)", "Max Len (L)", "S_lev = 1-(d/L)", "S_subseq", "S_skel", "S_awal", "S_ejaan", "S_kamus"]
+    h4 = ["Kalimat", "Kandidat KBBI", "LogP Forward", "Exp Fwd", "P_fwd (Softmax)", "LogP Backward", "Exp Bwd", "P_bwd (Softmax)", "S_flair = 0.5*P_fwd + 0.5*P_bwd"]
+    h5 = ["Kalimat", "Kandidat KBBI", "S_flair (Sheet 4)", "S_ejaan (Sheet 3)", "S_kamus (Sheet 3)", "Skor Akhir", "Keputusan"]
+
+    for ws, headers in ((ws3, h3), (ws4, h4), (ws5, h5)):
+        for c_i, h in enumerate(headers, start=1):
+            ws.cell(4, c_i, h)
+        _apply_table_style(ws, 1, 4, len(headers), 4, bold=True, align_h="center")
+
+    curr_row = 5
+    max_label_len = 36
+    argmax_cell: Dict[Tuple[int, int], str] = {}
+
+    for s_idx, analysis in enumerate(analyses, start=1):
+        for tok in analysis["tokens"]:
+            cands = tok["candidates"]
+            if not cands:
+                continue
+
+            sr = curr_row
+            er = sr + len(cands) - 1
+            sum_r = er + 1
+            argmax_cell[(s_idx, tok["index"])] = f"B{sum_r}"
+
+            highlighted = _highlight_token_in_sentence(analysis["tokens"], tok["index"])
+            label = f'Kalimat {s_idx}: "{highlighted}"'
+            max_label_len = max(max_label_len, len(label) + 3)
+
+            for c_idx, cand in enumerate(cands):
+                r = sr + c_idx
+                lbl = label if c_idx == 0 else None
+
+                # Sheet 3: S_ejaan & S_kamus
+                vals3 = [
+                    lbl,
+                    cand["word"],
+                    cand["edit_distance"],
+                    cand["max_len"],
+                    f"=1-(C{r}/D{r})",
+                    cand["subseq_ratio"],
+                    cand["skeleton_match"],
+                    cand["first_char_match"],
+                    f"=0.45*E{r}+0.3*F{r}+0.15*G{r}+0.1*H{r}",
+                    cand["lexicon_prior"],
+                ]
+                for c_i, val in enumerate(vals3, start=1):
+                    cell = ws3.cell(r, c_i, val)
+                    if 5 <= c_i <= 10:
+                        cell.number_format = "0.0000"
+                _apply_table_style(ws3, 1, r, 10, r, bold=False)
+
+                # Sheet 4: Softmax FLAIR Forward & Backward
+                vals4 = [
+                    lbl,
+                    f"='3_Hitung_Ejaan_&_Kamus'!B{r}",
+                    cand["forward_log_prob"],
+                    f"=EXP(C{r}-MAX($C${sr}:$C${er}))",
+                    f"=D{r}/SUM($D${sr}:$D${er})",
+                    cand["backward_log_prob"],
+                    f"=EXP(F{r}-MAX($F${sr}:$F${er}))",
+                    f"=G{r}/SUM($G${sr}:$G${er})",
+                    f"=0.5*E{r}+0.5*H{r}",
+                ]
+                for c_i, val in enumerate(vals4, start=1):
+                    cell = ws4.cell(r, c_i, val)
+                    if 3 <= c_i <= 9:
+                        cell.number_format = "0.0000"
+                _apply_table_style(ws4, 1, r, 9, r, bold=False)
+
+                # Sheet 5: Skor Akhir & Keputusan
+                vals5 = [
+                    lbl,
+                    f"='3_Hitung_Ejaan_&_Kamus'!B{r}",
+                    f"='4_Hitung_FLAIR_2_Arah'!I{r}",
+                    f"='3_Hitung_Ejaan_&_Kamus'!I{r}",
+                    f"='3_Hitung_Ejaan_&_Kamus'!J{r}",
+                    f"='1_Input_&_Preprocessing'!$B$6*C{r}+'1_Input_&_Preprocessing'!$B$7*D{r}+'1_Input_&_Preprocessing'!$B$8*E{r}",
+                    f'=IF(F{r}=MAX($F${sr}:$F${er}),"TERPILIH","-")',
+                ]
+                for c_i, val in enumerate(vals5, start=1):
+                    cell = ws5.cell(r, c_i, val)
+                    if 3 <= c_i <= 6:
+                        cell.number_format = "0.0000"
+                _apply_table_style(ws5, 1, r, 7, r, bold=False)
+
+            # Baris ringkasan per blok kandidat (Sheet 3 tetap kosong agar baris antar-sheet tetap sejajar)
+            ws4.cell(sum_r, 1, "Total Softmax:")
+            ws4.cell(sum_r, 5, f"=SUM(E{sr}:E{er})").number_format = "0.00"
+            ws4.cell(sum_r, 8, f"=SUM(H{sr}:H{er})").number_format = "0.00"
+            _apply_table_style(ws4, 1, sum_r, 9, sum_r, bold=True)
+
+            ws5.cell(sum_r, 1, "Kata Terpilih (argmax):")
+            ws5.cell(sum_r, 2, f"=INDEX(B{sr}:B{er},MATCH(MAX(F{sr}:F{er}),F{sr}:F{er},0))")
+            ws5.cell(sum_r, 6, f"=MAX(F{sr}:F{er})").number_format = "0.0000"
+            _apply_table_style(ws5, 1, sum_r, 7, sum_r, bold=True)
+
+            curr_row = sum_r + 1
+
+    if curr_row == 5:
+        for ws in (ws3, ws4, ws5):
+            ws.cell(5, 1, "Semua token sudah baku KBBI (tidak memerlukan perhitungan kandidat).").font = FONT_DATA
+        curr_row = 6
+
+    # Rekap akhir kalimat di bagian bawah Sheet 5 (terhubung ke argmax & Sheet 2)
+    out_r = curr_row + 2
+    ws5.cell(out_r, 1, "HASIL AKHIR REKONSTRUKSI KALIMAT BAKU KBBI").font = FONT_BOLD
+    out_r += 1
+    for c_i, h in enumerate(["No", "Kalimat Asli (Input)", "Output Kalimat Baku KBBI", "Penjelasan Perubahan"], start=1):
+        ws5.cell(out_r, c_i, h)
+    _apply_table_style(ws5, 1, out_r, 4, out_r, bold=True)
+    out_r += 1
+
+    for s_idx, analysis in enumerate(analyses, start=1):
+        parts: List[str] = []
+        last_word = ""
+        for tok in analysis["tokens"]:
+            key = (s_idx, tok["index"])
+            if key in argmax_cell:
+                ref = argmax_cell[key]
+            elif tok["preprocessed"] == tok["normalized"]:
+                ref = f"'2_Cek_KBBI_&_Kandidat'!B{step2_token_row[key]}"
+            else:
+                escaped = tok["normalized"].replace('"', '""')
+                ref = f'"{escaped}"'
+
+            w = tok["normalized"]
+            if not parts:
+                parts.append(ref)
+            elif (w == "nya" and re.search(r"[a-zA-Z]$", last_word)) or w in {".", ",", "!", "?", ":", ";", ")", "]", "}"} or last_word in {"(", "[", "{"}:
+                parts[-1] = f"{parts[-1]}&{ref}"
+            else:
+                parts.append(f'" "&{ref}')
+            last_word = w
+
+        sentence_formula = ("=" + "&".join(parts)).replace("&&", "&") if parts else '=""'
+        if len(sentence_formula) > 7500:
+            sentence_formula = analysis["normalized_text"]
+        changes = [f"{t['original']}->{t['normalized']}" for t in analysis["tokens"] if t["changed"]]
+        explanation = ", ".join(changes) if changes else "Semua kata sudah baku KBBI"
+
+        ws5.cell(out_r, 1, f"Kalimat {s_idx}")
+        ws5.cell(out_r, 2, analysis["input_text"])
+        ws5.cell(out_r, 3, sentence_formula)
+        ws5.cell(out_r, 4, explanation)
+        _apply_table_style(ws5, 1, out_r, 4, out_r, bold=False, wrap_text=True)
+        out_r += 1
+
+    col_a_width = min(max_label_len, 56)
+    for col_idx, width in {1: col_a_width, 2: 18, 3: 14, 4: 14, 5: 18, 6: 12, 7: 12, 8: 12, 9: 14, 10: 14}.items():
+        ws3.column_dimensions[get_column_letter(col_idx)].width = width
+    for col_idx, width in {1: col_a_width, 2: 18, 3: 15, 4: 14, 5: 18, 6: 15, 7: 14, 8: 18, 9: 30}.items():
+        ws4.column_dimensions[get_column_letter(col_idx)].width = width
+    for col_idx, width in {1: col_a_width, 2: 28, 3: 34, 4: 44, 5: 18, 6: 16, 7: 16}.items():
+        ws5.column_dimensions[get_column_letter(col_idx)].width = width
 
 
 def build_simulation_workbook(
     analyses: List[Dict[str, Any]],
     title_note: str = "Simulasi Perhitungan Normalisasi FLAIR + KBBI",
 ) -> Workbook:
-    """Bangun workbook Excel runtut 5 langkah (1 sheet untuk 1 komentar, atau multi-sheet untuk batch)."""
+    """Bangun workbook Excel 5 sheet sesuai tahapan flowchart dan format SIMULASI.xlsx."""
     wb = Workbook()
     if not analyses:
         ws = wb.active
-        ws.title = "Simulasi_Perhitungan"
+        ws.title = SHEET_NAMES[0]
         ws["A1"] = title_note
         return wb
 
-    for idx, analysis in enumerate(analyses):
-        ws = wb.active if idx == 0 else wb.create_sheet()
-        ws.title = "Simulasi_Perhitungan" if len(analyses) == 1 else f"Simulasi_{idx + 1}"
-        _populate_single_sheet(ws, analysis)
+    sheets = [wb.active] + [wb.create_sheet() for _ in SHEET_NAMES[1:]]
+    for ws, title in zip(sheets, SHEET_NAMES):
+        ws.title = title
 
+    _build_sheet1(sheets[0], analyses)
+    step2_token_row = _build_sheet2(sheets[1], analyses)
+    _build_sheets_3_to_5(sheets[2], sheets[3], sheets[4], analyses, step2_token_row)
     return wb
 
 
